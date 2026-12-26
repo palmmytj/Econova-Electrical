@@ -1,0 +1,22 @@
+// หน้าตู้ไฟ: เห็นเบรกเกอร์ตามตำแหน่งจริง ลากย้ายช่องได้ คลิกเพื่อแก้
+import { panel, kidsOf, fmt, POLES, BIGS } from './model.js';
+import { esc } from './sld.js';
+const face = (n, r, o) => `<button class="mcb${o.big ? ' big' : ''}${o.on ? ' on' : ''}${o.sev ? ' ' + o.sev : ''}${o.trip ? ' trip' : ''}" data-b="${n.id}" style="${o.st ?? ''}" aria-label="${esc(n.name)} ${n.curve}${n.In} แอมป์"><span class="sq">${'<u></u>'.repeat(o.p)}</span><b>${n.curve}${n.In}</b><span class="kk">${n.kA} kA</span><span class="lv"></span>${n.rcd !== 'none' ? '<span class="tt">T</span>' : ''}<span class="sq">${'<u></u>'.repeat(o.p)}</span></button>`;
+export class Panel {
+  constructor(el, { onPick, onPlace }) { this.el = el; this.on = { onPick, onPlace }; el.addEventListener('pointerdown', (e) => this.down(e)); el.addEventListener('pointermove', (e) => this.move(e)); el.addEventListener('pointerup', (e) => this.up(e)); el.addEventListener('pointercancel', () => this.end()); el.addEventListener('keydown', (e) => { const b = e.target.closest('[data-b]'); if (b && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onPick(b.dataset.b); } }); }
+  draw(p, S, F, id, sel, sim) {
+    const b = S.by.get(id), r = S.R[id], bad = {}; for (const f of F) if (f.node && (f.sev === 'fail' || f.sev === 'warn') && bad[f.node] !== 'fail') bad[f.node] = f.sev; this.id = id;
+    const Z = panel(p, S, id), o = (n, x) => face(n, S.R[n.id], { ...x, on: n.id === sel, sev: bad[n.id], trip: sim?.trip?.id === n.id && n.id !== id });
+    const row = (z, i, rows) => `<div class="rail${z.big ? ' rb' : ''}" data-z="${z.big ? 1 : 0}" data-r="${i}"><div class="din">${z.items.filter((q) => Math.floor(q.pos / z.per) === i).map((q) => o(q.k, { big: z.big, p: z.big ? (S.R[q.k.id].phases === 3 ? 3 : 2) : q.w, st: `left:${q.pos % z.per / z.per * 100}%;width:${q.w / z.per * 100}%` })).join('')}</div><div class="nm">${z.items.filter((q) => Math.floor(q.pos / z.per) === i).map((q) => `<span style="left:${q.pos % z.per / z.per * 100}%;width:${q.w / z.per * 100}%" class="${q.w < 3 && !z.big ? 'v' : ''}${q.k.id === sel ? ' on' : ''}"><i>${esc(q.k.name)}</i></span>`).join('')}</div></div>`;
+    const small = Z[1], n1 = Math.max(small.rows, Math.ceil((small.used + 3) / POLES)), free = n1 * POLES - small.used;
+    this.el.innerHTML = `<div class="cab"><div class="mtr">${Math.round(r.volts)} V &nbsp; ${r.phases === 3 ? r.A.map(fmt).join(' / ') : fmt(r.Ib)} A &nbsp; ${fmt(r.kW)} kW</div><div class="mainb">${o(b, { big: true, p: r.phases === 3 ? 3 : 2 })}<div><b>เมนของตู้</b><br>${b.curve}${b.In} A ${b.kA} kA<br>${b.wire} ${b.runs > 1 ? b.runs + '×' : ''}${b.size} mm²</div></div>${Z[0].rows ? Array.from({ length: Z[0].rows }, (_, i) => row(Z[0], i)).join('') : ''}${Array.from({ length: n1 }, (_, i) => row(small, i)).join('')}</div><p class="note">ช่องว่างบนราง DIN ${free} โพล จาก ${n1 * POLES} ลากเบรกเกอร์ไปช่องที่ต้องการได้ ตัวที่ใหญ่กว่า 63 A แสดงเป็น MCCB แยกแถว</p>`;
+  }
+  down(e) { const b = e.target.closest('[data-b]'); if (!b || e.button > 0) return; this.d = { b, id: b.dataset.b, x: e.clientX, y: e.clientY, go: false, rail: b.closest('.rail') }; b.setPointerCapture(e.pointerId); }
+  move(e) {
+    const d = this.d; if (!d || !d.rail) return; const dx = e.clientX - d.x, dy = e.clientY - d.y; if (!d.go && Math.hypot(dx, dy) < 6) return; d.go = true; d.b.classList.add('drag'); d.b.style.transform = `translate(${dx}px,${dy}px)`;
+    const m = d.b.getBoundingClientRect(), cx = m.left + 4, cy = m.top + m.height / 2; this.el.querySelector('.slot')?.remove(); d.to = null;
+    for (const r of this.el.querySelectorAll(`.rail[data-z="${d.rail.dataset.z}"] .din`)) { const q = r.getBoundingClientRect(); if (cy < q.top - 25 || cy > q.bottom + 60) continue; const per = d.rail.dataset.z === '1' ? BIGS : POLES, w = Math.round(d.b.offsetWidth / q.width * per), c = Math.max(0, Math.min(per - w, Math.round((cx - 4 - q.left) / q.width * per))); d.to = r.parentElement.dataset.r * per + c; const s = document.createElement('div'); s.className = 'slot'; s.style.cssText = `left:${c / per * 100}%;width:${w / per * 100}%`; r.append(s); break; }
+  }
+  up() { const d = this.d; if (!d) return; this.end(); if (!d.go) this.on.onPick(d.id); else if (d.to != null) this.on.onPlace(d.id, d.to); }
+  end() { const d = this.d; this.d = null; this.el.querySelector('.slot')?.remove(); if (d) { d.b.style.transform = ''; d.b.classList.remove('drag'); } }
+}

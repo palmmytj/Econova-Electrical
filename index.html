@@ -10,8 +10,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@600;800&family=Noto+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=3">
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","./js/session.js":"./js/session.js?v=3","./js/electrical.js":"./js/electrical.js?v=3","./js/model.js":"./js/model.js?v=3","./js/layout.js":"./js/layout.js?v=3","./js/devices.js":"./js/devices.js?v=3","./js/agent.js":"./js/agent.js?v=3","./js/sld.js":"./js/sld.js?v=3","./js/scene.js":"./js/scene.js?v=3"}}</script>
+<link rel="stylesheet" href="app.css?v=4">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","./js/session.js":"./js/session.js?v=4","./js/electrical.js":"./js/electrical.js?v=4","./js/model.js":"./js/model.js?v=4","./js/layout.js":"./js/layout.js?v=4","./js/devices.js":"./js/devices.js?v=4","./js/agent.js":"./js/agent.js?v=4","./js/sld.js":"./js/sld.js?v=4","./js/panel.js":"./js/panel.js?v=4","./js/scene.js":"./js/scene.js?v=4"}}</script>
 </head>
 <body>
 <div id="gate"><div>
@@ -41,10 +41,10 @@
 <aside id="side"><div id="tabs" role="tablist"><button role="tab" data-t="pProp">คุณสมบัติ</button><button role="tab" data-t="pChk">ตรวจสอบ</button><button role="tab" data-t="pSim">จำลองเหตุ</button><button role="tab" data-t="pAgent">Agent</button></div>
 <div class="pan" id="pProp"></div><div class="pan" id="pChk"></div><div class="pan" id="pSim"></div>
 <div class="pan" id="pAgent"><div id="log" aria-live="polite"></div><form id="ask"><input id="q" aria-label="สั่งหรือถาม Agent" placeholder="สั่งออกแบบ หรือบอกอาการที่พบ" autocomplete="off"><button class="pri">ส่ง</button></form></div></aside></main></div>
-<dialog id="dlg"></dialog><div id="toast" role="status" hidden></div><div id="print"></div>
+<dialog id="pnl" aria-labelledby="pT"><div class="ph0"><h2 id="pT"></h2><button id="pUp">ตู้ต้นทาง</button><button id="pIn">เปิดตู้นี้</button><span class="sp"></span><button id="pAdd">+ อุปกรณ์</button><button id="pBrd">+ ตู้ย่อย</button><button id="pDel" class="dang">ลบ</button><button id="pU">ย้อน</button><button id="p3">ดูใน 3 มิติ</button><button id="pX" class="pri">ปิด</button></div><div class="pg"><div id="pC"></div><div id="pE"></div></div></dialog><dialog id="dlg"></dialog><div id="toast" role="status" popover="manual" hidden></div><div id="print"></div>
 <script>addEventListener('load',()=>setTimeout(()=>{if(!window.APP_OK)document.getElementById('wait').textContent='โหลดโปรแกรมไม่ครบ ตรวจอินเทอร์เน็ตแล้วรีเฟรชหน้า'},4000))</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
 <script src="models/lib.js"></script><script src="models/models.js"></script><script src="models/catalog.js"></script><script src="models/catalog2.js"></script><script src="models/catalog3.js"></script>
-<script type="module" src="js/main.js?v=3"></script>
+<script type="module" src="js/main.js?v=4"></script>
 </body>
 </html>

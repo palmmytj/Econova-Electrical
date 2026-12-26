@@ -12,18 +12,30 @@ const R20 = [12.1, 7.41, 4.61, 3.08, 1.83, 1.15, 0.727, 0.524, 0.387, 0.268, 0.1
 // เป็นค่าประมาณของ วสท. ตาราง 5-20 ต้องเทียบเล่มจริงก่อนใช้งาน
 const B1 = { 2: [17.5, 24, 32, 41, 57, 76, 101, 125, 151, 192, 232, 269, 300, 341, 400, 458],
              3: [15.5, 21, 28, 36, 50, 68, 89, 110, 134, 171, 207, 239, 262, 296, 346, 394] };
+// IEC 60364-5-52 วิธี B2 PVC หลายแกน และวิธี B1 XLPE 90°C (อากาศ 30°C)
+const B2 = { 2: [16.5, 23, 30, 38, 52, 69, 90, 111, 133, 168, 201, 232, 258, 294, 344, 394], 3: [15, 20, 27, 34, 46, 62, 80, 99, 118, 149, 179, 206, 225, 255, 297, 339] };
+const X1 = { 2: [23, 31, 42, 54, 75, 100, 133, 164, 198, 253, 306, 354, 393, 449, 528, 603], 3: [20, 28, 37, 48, 66, 88, 117, 144, 175, 222, 269, 312, 342, 384, 450, 514] };
+// ชนิดสาย: t = อุณหภูมิตัวนำ, k = ค่าคงที่ลัดวงจร, f = ตัวคูณแปลงฐาน 30 เป็น 40°C
+export const WIRES = {
+  IEC01: { name: 'IEC 01 (THW)', use: 'ร้อยท่อในอาคาร', tab: B1, t: 70, k: 115, f: 0.87, ref: '5-20' },
+  NYY: { name: 'NYY', use: 'ภายนอกอาคาร มีเปลือกหนา', tab: B1, t: 70, k: 115, f: 0.87, ref: '5-20' },
+  VCT: { name: 'VCT', use: 'สายอ่อนหลายแกน เครื่องที่เคลื่อนหรือสั่น', tab: B2, t: 70, k: 115, f: 0.87, ref: '5-20' },
+  CV: { name: 'CV (XLPE)', use: 'สายป้อนกระแสสูง', tab: X1, t: 90, k: 143, f: 0.91, ref: '5-27' },
+  FRC: { name: 'FRC สายทนไฟ', use: 'วงจรช่วยชีวิต', tab: X1, t: 90, k: 143, f: 0.91, ref: '5-27' },
+};
 const GROUP = [1, 0.8, 0.7, 0.65, 0.6, 0.57, 0.54, 0.52, 0.5];
 export const BREAKERS = [6, 10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500];
 
 export const resistance20 = (size) => { const i = SIZES.indexOf(size); if (i < 0) throw new RangeError('ไม่มีขนาดสายนี้'); return R20[i]; };
-export const ampacity = (size, loaded) => {
+export const ampacity = (size, loaded, wire = 'IEC01') => {
+  const w = WIRES[wire];
   const i = SIZES.indexOf(size);
-  if (i < 0 || !B1[loaded]) throw new RangeError('ไม่มีขนาดสายหรือจำนวนตัวนำนี้');
-  return Math.round(B1[loaded][i] * 0.87);
+  if (i < 0 || !w?.tab[loaded]) throw new RangeError('ไม่มีขนาดสายหรือจำนวนตัวนำนี้');
+  return Math.round(w.tab[loaded][i] * w.f);
 };
-export const tempFactor = (ambient) => { // เทียบฐาน 40°C ฉนวน 70°C
+export const tempFactor = (ambient, t = 70) => { // เทียบฐาน 40°C
   if (!(ambient >= 10 && ambient <= 60)) throw new RangeError('ambient ต้องอยู่ระหว่าง 10 ถึง 60°C');
-  return Math.sqrt((70 - ambient) / 30);
+  return Math.sqrt((t - ambient) / (t - 40));
 };
 export const groupFactor = (n) => {
   if (!Number.isInteger(n) || n < 1 || n > 9) throw new RangeError('circuits ต้องเป็น 1 ถึง 9');

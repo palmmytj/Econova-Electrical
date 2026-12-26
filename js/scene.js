@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { kidsOf, rootOf, fmt } from './model.js';
+import { kidsOf, rootOf, fmt, panel, POLES, BIGS } from './model.js';
 import { modelOf } from './devices.js';
 window.THREE ??= { ...THREE };
 const METAL = new Set([0x9aa3ab, 0xc3c9ce, 0x8a949c, 0xb4bcc3, 0xa8b0b7, 0x9aa3a9, 0x98a2a9, 0xb6bdc3, 0x93a3ad, 0x8f99a2, 0x7d868e, 0xb7bec4, 0xb4bcc2, 0xb87333, 0xb58b2a, 0xaab4bb, 0xdfe4e8, 0xc5cbd0]);
@@ -29,7 +29,7 @@ export class Scene {
   size() { const w = this.host.clientWidth, h = this.host.clientHeight; if (!w || !h) return; this.R.setSize(w, h); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.dirty = 2; }
   active(on) { this.on = on; if (on) { this.size(); this.clock.start(); this.R.setAnimationLoop(() => this.frame()); } else { this.clock.stop(); this.R.setAnimationLoop(null); } }
   frame(dt) { dt ??= Math.min(0.05, this.clock.getDelta()); this.t += dt; this.ctl.update(); this.anim(dt); this.R.render(this.s, this.cam); this.place(); }
-  pick(e) { const r = this.R.domElement.getBoundingClientRect(); this.ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), this.cam); for (const h of this.ray.intersectObjects(this.root.children, true)) { let o = h.object; while (o && !o.userData.id) o = o.parent; if (o) { this.onSelect(o.userData.id); return; } } }
+  pick(e) { const r = this.R.domElement.getBoundingClientRect(); this.ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), this.cam); for (const h of this.ray.intersectObjects(this.root.children, true)) { let o = h.object; while (o && !o.userData.id) o = o.parent; if (o) { let c = o; while (c && !c.userData.cab) c = c.parent; this.onSelect(o.userData.id, c?.userData.id); return; } } }
 
   // ---------- ชิ้นส่วน ----------
   mesh(geo, m, x = 0, y = 0, z = 0, sh = true) { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = sh; return o; }
@@ -58,8 +58,7 @@ export class Scene {
   }
   // ตู้: ฝาเปิด เห็นราง DIN เบรกเกอร์ทุกวงจร บัสบาร์ รางเก็บสาย เทอร์มินัล มิเตอร์ และไฟแสดงเฟส
   cabinet(n, kids, S, main, home) {
-    const g = new THREE.Group(), r = S.R[n.id], big = (k) => k.In > 63, one = (k) => (S.R[k.id].phases === 3 ? 3 : r.phases === 1 && k.kind === 'ev' ? 2 : 1), W0 = (k) => (big(k) ? 0.035 : 0.018) * one(k) + (k.rcd !== 'none' && !big(k) ? 0.036 : 0) + 0.004, rows = [], maxW = main ? 0.56 : home ? 0.42 : 0.34;
-    for (const k of [...kids].sort((a, b) => big(b) - big(a))) { const l = rows.at(-1); if (l && l.big === big(k) && l.w + W0(k) <= maxW) { l.k.push(k); l.w += W0(k); } else rows.push({ k: [k], w: W0(k), big: big(k) }); }
+    const g = new THREE.Group(), r = S.R[n.id], big = (k) => k.In > 63, one = (k) => (S.R[k.id].phases === 3 ? 3 : k.kind === 'ev' ? 2 : 1), Z = panel(this.p, S, n.id), rows = Z.flatMap((z) => Array.from({ length: kids.length ? z.rows : 0 }, (_, i) => ({ big: z.big, k: z.items.filter((q) => Math.floor(q.pos / z.per) === i), w: z.big ? 0.5 : POLES * 0.018 }))), maxW = main || Z[0].rows ? 0.54 : 0.36;
     const mb = n.In > 63, rh = (q) => (q.big ? 0.3 : 0.2), H = Math.max(main ? 1.7 : 0.46, 0.42 + (mb ? 0.1 : 0) + rows.reduce((s, q) => s + rh(q), 0) + (main ? 0.45 : 0)), W = maxW + (main ? 0.24 : 0.16), D = main ? 0.42 : 0.16, sh = mat(main ? 0xd9dcd6 : 0xe9ebe8), t = 0.012, y0 = main ? 0.1 : 0;
     if (main) g.add(this.box(W, 0.1, D * 0.94, 0x2b3036, 0, 0.05, 0));
     g.add(this.box(W, H, t, sh, 0, y0 + H / 2, -D / 2 + t / 2), this.box(t, H, D, sh, -W / 2 + t / 2, y0 + H / 2, 0), this.box(t, H, D, sh, W / 2 - t / 2, y0 + H / 2, 0), this.box(W, t, D, sh, 0, y0 + H - t / 2, 0), this.box(W, t, D, sh, 0, y0 + t / 2, 0));
@@ -75,14 +74,15 @@ export class Scene {
     for (const q of rows) {
       const hh = rh(q), cy = y - hh / 2; g.add(this.box(W - 0.1, 0.035, 0.0075, 0xc3c9ce, 0, cy, bz + 0.007)); let x = -q.w / 2;
       if (main || rows.length < 6) duct(0, y - 0.012, W - 0.15, 0.034); const ph = r.phases === 3 ? 3 : 1; for (let i = 0; i < ph; i++) g.add(this.box(q.w + 0.02, 0.006, 0.0035, PHC[i], 0, cy - (q.big ? 0.088 : 0.047) - i * 0.0005, bz + 0.02 + i * 0.012));
-      for (const k of q.k) { const b = this.breaker(k, one(k), q.big), w = W0(k); b.position.set(x + w / 2, cy, bz + 0.01); g.add(b); brs[k.id] = b; const c = S.R[k.id].phases === 3 ? [0, 1, 2] : [S.R[k.id].ph]; c.forEach((f, i) => { const wx = b.position.x + (i - (c.length - 1) / 2) * (q.big ? 0.035 : 0.018), rr = Math.min(0.008, 0.0016 + Math.sqrt(k.size) * 0.0007); wires.push([[wx, cy + (q.big ? 0.078 : 0.04), bz + 0.05], [wx, cy + (q.big ? 0.1 : 0.058), bz + 0.056], [wx, y - 0.008, bz + 0.03]], f, rr); }); const nm = this.tag(k.name, 0.0 + w * 0.98, 0.012); nm.position.set(b.position.x, cy - (q.big ? 0.094 : 0.054), bz + 0.075); g.add(nm); x += w; }
+      if (!q.big) { const used = new Set(q.k.flatMap((t) => Array.from({ length: t.w }, (_, i) => t.pos % POLES + i))); for (let i = 0; i < POLES; i++) if (!used.has(i)) g.add(this.box(0.0172, 0.045, 0.02, 0xdfe2df, -0.162 + (i + 0.5) * 0.018, cy, bz + 0.045, 0.001)); }
+      for (const { k, pos, w: pw0 } of q.k) { const b = this.breaker(k, one(k), q.big), w = q.big ? 0.5 / BIGS : pw0 * 0.018; x = q.big ? -0.25 + (pos % BIGS) * w : -0.162 + (pos % POLES) * 0.018; b.position.set(x + w / 2, cy, bz + 0.01); g.add(b); brs[k.id] = b; const c = S.R[k.id].phases === 3 ? [0, 1, 2] : [S.R[k.id].ph]; c.forEach((f, i) => { const wx = b.position.x + (i - (c.length - 1) / 2) * (q.big ? 0.035 : 0.018), rr = Math.min(0.008, 0.0016 + Math.sqrt(k.size) * 0.0007); wires.push([[wx, cy + (q.big ? 0.078 : 0.04), bz + 0.05], [wx, cy + (q.big ? 0.1 : 0.058), bz + 0.056], [wx, y - 0.008, bz + 0.03]], f, rr); }); const nm = this.tag(k.name, 0.0 + w * 0.98, 0.012); nm.position.set(b.position.x, cy - (q.big ? 0.094 : 0.054), bz + 0.075); g.add(nm); }
       y -= hh;
     }
     for (let i = 0; i < wires.length; i += 3) g.add(this.tube(wires[i].map((q) => V(...q)), wires[i + 2], PHC[wires[i + 1]], 8));
     { const k = r.phases === 3 ? 3 : 1, a = My - (mb ? 0.08 : 0.042), bx = -W / 2 + 0.036; for (let i = 0; i < k; i++) { const x = (i - (k - 1) / 2) * (mb ? 0.035 : 0.018); g.add(this.tube([V(x, a, bz + 0.05), V(x, a - 0.022 - i * 0.009, bz + 0.058), V(bx + i * 0.012, a - 0.022 - i * 0.009, bz + 0.03)], mb ? 0.006 : 0.0036, PHC[i], 8)); } }
     const bars = r.phases === 3 ? 3 : 1; if (rows.length) for (let i = 0; i < bars; i++) { const x = -W / 2 + 0.035 + i * 0.012, hb = Math.max(0.05, My - (y0 + 0.14)); g.add(this.box(0.007, hb, 0.004, 0xb87333, x, y0 + 0.14 + hb / 2, bz + 0.022)); }
     for (const [c, yy] of [[0x2563eb, 0.1], [0x1f9d55, 0.06]]) { g.add(this.box(W - 0.14, 0.012, 0.01, 0xb58b2a, 0, y0 + yy, bz + 0.02)); for (let i = 0; i < Math.min(18, kids.length + 2); i++) g.add(this.box(0.006, 0.014, 0.012, c, -W / 2 + 0.1 + i * (W - 0.2) / 18, y0 + yy, bz + 0.022)); }
-    g.userData = { id: n.id }; return { g, W, H: H + y0, D, brs };
+    g.userData = { id: n.id, cab: true }; return { g, W, H: H + y0, D, brs };
   }
   tag(s, w, h) { const m = this.mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: canvasTex(Math.max(32, Math.round(w / h * 48)), 48, (x, W, H) => { x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.fillStyle = '#111'; x.textAlign = 'center'; x.font = `600 30px ${FT}`; const k = Math.min(1, W * 0.94 / x.measureText(s).width); x.font = `600 ${Math.max(9, 30 * k)}px ${FT}`; x.fillText(s, W / 2, 34, W * 0.96); }), roughness: 0.6 }), 0, 0, 0, false); m.userData.tex = 1; return m; }
   tube(P, r, c, seg = 10) { const path = new THREE.CurvePath(); const k = r * 4; for (let i = 0; i < P.length - 1; i++) { const a = i ? P[i].clone().lerp(P[i + 1], Math.min(0.45, k / P[i].distanceTo(P[i + 1]))) : P[i], b = i < P.length - 2 ? P[i + 1].clone().lerp(P[i], Math.min(0.45, k / P[i + 1].distanceTo(P[i]))) : P[i + 1]; path.add(new THREE.LineCurve3(a, b)); if (i < P.length - 2) path.add(new THREE.QuadraticBezierCurve3(b, P[i + 1], P[i + 1].clone().lerp(P[i + 2], Math.min(0.45, k / P[i + 1].distanceTo(P[i + 2]))))); } const o = this.mesh(new THREE.TubeGeometry(path, Math.max(12, P.length * 14), r, seg), typeof c === 'number' ? mat(c) : c); o.userData.path = path; return o; }
@@ -143,7 +143,7 @@ export class Scene {
   breakerView(id) { const b = this.brk[id]?.[0]; if (!b) return; const v = b.getWorldPosition(V(0, 0, 0)); this.ctl.target.copy(v); this.cam.position.copy(v).add(V(0.12, 0.05, 0.55)); this.ctl.update(); }
 
   update(p, S, sim, sel) {
-    this.p = p; const key = JSON.stringify([p.building, p.src, p.nodes.map((n) => [n.id, n.parent, n.name, n.model, n.kind, n.qty, n.phases, n.ph, n.In, n.curve, n.kA, n.rcd, n.size, n.runs, n.kind === 'pv' || n.kind === 'motor' ? n.kW : 0])]), first = !this.key; if (key !== this.key) { this.build(p, S); this.key = key; if (first) { this.size(); this.fit(); } }
+    this.p = p; const key = JSON.stringify([p.building, p.src, p.nodes.map((n) => [n.id, n.parent, n.name, n.model, n.kind, n.qty, n.phases, n.ph, n.In, n.curve, n.kA, n.rcd, n.size, n.runs, n.pos, n.kind === 'pv' || n.kind === 'motor' ? n.kW : 0])]), first = !this.key; if (key !== this.key) { this.build(p, S); this.key = key; if (first) { this.size(); this.fit(); } }
     this.S = S; this.sim = sim; this.simT = this.t; const dead = new Set(sim?.dead ?? []), tr = new Set([sim?.trip?.id]); this.dead = dead; const wait = sim?.trip ? Math.min(2.2, 0.7 + (sim.trip.t > 1 ? 1.2 : 0)) : 0; this.wait = wait; this.tr = tr; this.state(!wait);
     const on = sim && sim.type !== 'outage' ? this.anchor[sim.node] : null, ob = on && (this.obj[sim.node]?.g ?? null); this.fault = null; if (on) { const bx = new THREE.Box3().setFromObject(ob), c = bx.getCenter(V(0, 0, 0)); this.fault = V(c.x, Math.min(c.y, 2), bx.max.z + 0.05); if (this.fault.z > this.D) this.fault.copy(on); } this.person.visible = !!on && sim.type === 'shock'; if (this.person.visible) this.person.position.set(this.fault.x + 0.2, 0, this.fault.z + 0.62);
     this.sel.visible = false; const g = this.obj[sel]?.g; if (g) { const b = new THREE.Box3().setFromObject(g).expandByScalar(0.05), c = b.getCenter(V(0, 0, 0)), z = b.getSize(V(0, 0, 0)); this.sel.geometry.dispose(); this.sel.geometry = new THREE.BoxGeometry(z.x, z.y, z.z); this.sel.position.copy(c); this.sel.visible = true; }

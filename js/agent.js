@@ -1,5 +1,5 @@
 // Agent ไฟฟ้า: อ่านคำสั่งภาษาไทย แก้ Diagram วิเคราะห์ และหาสาเหตุ ทำงานด้วยกฎในเครื่อง ไม่เรียก AI ภายนอก
-import { KINDS, AREAS, RCDS, PH, normalize, clone, rootOf, kidsOf, pathOf, treeOf, solve, check, score, sizeAll, sizeNode, balance, fixAll, diff, uid, simulate, timeText, kvarFor, fmt, sizeText } from './model.js';
+import { KINDS, AREAS, RCDS, PH, normalize, clone, rootOf, kidsOf, pathOf, treeOf, solve, check, score, sizeAll, sizeNode, auto, cableText, balance, fixAll, diff, uid, simulate, timeText, kvarFor, fmt } from './model.js';
 import { BREAKERS, SIZES } from './electrical.js';
 import { devices, DEFAULT_MODEL } from './devices.js';
 
@@ -72,7 +72,7 @@ export function design(text) {
   if (kva || r.kVA > (house ? 60 : 100)) { p.src.kind = 'transformer'; const T = [50, 100, 160, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500]; p.src.kVA = kva ?? T.find((x) => x >= r.kVA * 1.25) ?? 2500; p.src.z = p.src.kVA > 630 ? 6 : 4; notes.push(`หม้อแปลง ${p.src.kVA} kVA %Z ${p.src.z} ${kva ? '' : 'เลือกเผื่อ 25%'}`); }
   else if (r.Ib < 75 && house) { if (!p.nodes.some((n) => n.phases === 3 && n.type === 'load') && r.A.reduce((a, b) => a + b, 0) <= 75) { p.src.phases = 1; p.src.volts = 230; p.src.kA = 6; p.src.meter = '30(100)'; p.nodes = normalize(p).nodes; } else p.src.meter = r.Ib <= 30 ? '15(45)' : '30(100)'; }
   if (/tt\b|หลักดินแยก/i.test(t)) p.src.earth = 'TT';
-  sizeAll(p); const f = fixAll(p); return { p: f.p, notes };
+  sizeAll(p); const f = fixAll(p); return { p: auto(f.p), notes };
 }
 
 // ---------- วิเคราะห์อาการหน้างาน ----------
@@ -101,7 +101,7 @@ export const HELP = ['ออกแบบบ้าน 3 ห้องนอน 2 �
 // คืนค่า { say:[บรรทัด], p?, sel?, changes?, F?, steps?, review?, sim?, confirm?, actions? }
 export function run(p0, text, ctx = {}) {
   const t = norm(text), p = clone(p0), sel = p.nodes.find((n) => n.id === ctx.sel) ?? null, named = find(p, t), target = named ?? sel, root = rootOf(p);
-  const done = (say, x = {}) => ({ say, p, changes: diff(p0, p), before: check(p0), after: check(p), ...x });
+  const done = (say, x = {}) => (auto(p), { say, p, changes: diff(p0, p), before: check(p0), after: check(p), ...x });
   if (!t) return { say: ['พิมพ์คำสั่งหรืออาการที่พบได้เลย'], actions: HELP };
   if (/^(?:ช่วย|help|ทำอะไรได้)/i.test(t) && t.length < 25) return { say: ['สั่งออกแบบ เพิ่มหรือแก้วงจร วิเคราะห์ แก้ให้ผ่าน จำลองเหตุ หรือบอกอาการหน้างานได้ เช่น'], actions: HELP };
   if (/(?:ออกแบบ|สร้าง|วางระบบ|ทำ).*(?:บ้าน|โรงงาน|อาคาร|สำนักงาน|ออฟฟิศ|ร้าน|คลังสินค้า|โกดัง|คลินิก|โรงแรม|โรงเรียน|ทาวน์)|ห้องนอน.*ห้องน้ำ/.test(t)) {
@@ -128,18 +128,19 @@ export function run(p0, text, ctx = {}) {
     const b = t.match(/(?:ตู้(?:ย่อย|ไฟ)?|\bdb\b)\s*(?:ชื่อ\s*)?([A-Za-z][\w-]{0,20})?/i);
     if (b && !parseLoads(t).length) { const id = uid(), len = grab(t, new RegExp(N + '\\s*(?:เมตร|ม\\.|m\\b)', 'i')) ?? 20; p.nodes.push({ id, type: 'board', parent: host.id, name: b[1] ?? names(p, 'DB', 1)[0], len, phases: /1\s*เฟส/.test(t) ? 1 : 3 }); p.nodes = normalize(p).nodes; const n = p.nodes.find((q) => q.id === id); sizeNode(p, n, true); return done([`เพิ่มตู้ ${n.name} ต่อจาก ${host.name}`], { sel: id }); }
     const L = parseLoads(named?.type === 'board' ? t.replace(new RegExp('(?:ที่|ใน|เข้า)?\\s*(?:ตู้\\s*)?' + named.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), ' ') : t); if (!L.length) return { say: ['ยังไม่รู้จักอุปกรณ์นี้ ลองระบุชนิดกับขนาด เช่น "เพิ่มมอเตอร์ 7.5 kW 2 ตัว ห่าง 30 เมตร" หรือเลือกจากคลังอุปกรณ์'] };
-    const ids = addLoads(p, host.id, L), S = solve(p); return done([`เพิ่ม ${ids.length} วงจรที่ ${host.name} พร้อมเลือกสายและเบรกเกอร์`, ...ids.slice(0, 6).map((id) => { const n = p.nodes.find((q) => q.id === id), r = S.R[id]; return `${n.name}: ${fmt(r.Ib)} A ใช้ ${n.curve}${n.In} สาย ${sizeText(n)} mm² ตก ${fmt(r.cum)}%`; })], { sel: ids[0] });
+    const ids = addLoads(p, host.id, L), S = solve(p); return done([`เพิ่ม ${ids.length} วงจรที่ ${host.name} พร้อมเลือกสายและเบรกเกอร์`, ...ids.slice(0, 6).map((id) => { const n = p.nodes.find((q) => q.id === id), r = S.R[id]; return `${n.name}: ${fmt(r.Ib)} A ใช้ ${n.curve}${n.In} สาย ${cableText(n)} mm² ตก ${fmt(r.cum)}%`; })], { sel: ids[0] });
   }
   if (/^(?:เปลี่ยน|ปรับ|ตั้ง|แก้|ย้าย|กำหนด)/.test(t) && target) {
     const n = p.nodes.find((q) => q.id === target.id), rest = named ? t.replace(new RegExp(named.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), ' ') : t, say = [];
-    const mm = grab(rest, new RegExp('สาย[^\\d]*' + N)) ?? grab(rest, new RegExp(N + '\\s*(?:mm|ตร\\.?\\s*มม|sq)', 'i')), A = grab(rest, new RegExp('(?:เบรกเกอร์|breaker)[^\\d]*' + N, 'i')) ?? grab(rest, new RegExp(N + '\\s*(?:a\\b|แอมป์|แอมแปร์)', 'i')), len = grab(rest, new RegExp('(?:ระยะ|ยาว|ห่าง)[^\\d]*' + N)), kw = grab(rest, new RegExp(N + '\\s*(?:kw|กิโลวัตต์)', 'i')), L = rest.match(/\bL([123])\b/i), cv = rest.match(/(?:curve|เคิร์ฟ|โค้ง)\s*([BCD])/i);
-    if (/ย้าย/.test(t)) { const b = p.nodes.filter((q) => q.type === 'board' && q.id !== n.id && t.toLowerCase().includes(q.name.toLowerCase())).pop(); if (b && n !== root && !treeOf(p, n.id).includes(b.id)) { n.parent = b.id; say.push(`ย้าย ${n.name} ไป ${b.name}`); } }
-    if (mm != null) { if (SIZES.includes(mm)) { n.size = mm; say.push(`สาย ${mm} mm²`); } else return { say: [`ไม่มีสาย ${mm} mm² ในรายการ ขนาดที่ใช้ได้ ${SIZES.join(', ')}`] }; } if (A != null) { if (BREAKERS.includes(A)) { n.In = A; say.push(`เบรกเกอร์ ${A} A`); } else return { say: [`ไม่มีเบรกเกอร์ ${A} A ในรายการ`] }; }
-    if (len) { n.len = len; say.push(`ระยะ ${len} ม.`); } if (kw && n.type === 'load') { n.kW = kw; say.push(`โหลด ${kw} kW`); } if (L && n.phases === 1) { n.ph = L[1] - 1; say.push(`เฟส ${PH[n.ph]}`); } if (cv) { n.curve = cv[1].toUpperCase(); say.push(`Curve ${n.curve}`); }
+    const mm = grab(rest.replace(/iec\s*01/i, ''), new RegExp('สาย[^\\d]*' + N)) ?? grab(rest, new RegExp(N + '\\s*(?:mm|ตร\\.?\\s*มม|sq)', 'i')), A = grab(rest, new RegExp('(?:เบรกเกอร์|breaker)[^\\d]*' + N, 'i')) ?? grab(rest, new RegExp(N + '\\s*(?:a\\b|แอมป์|แอมแปร์)', 'i')), len = grab(rest, new RegExp('(?:ระยะ|ยาว|ห่าง)[^\\d]*' + N)), kw = grab(rest, new RegExp(N + '\\s*(?:kw|กิโลวัตต์)', 'i')), L = rest.match(/\bL([123])\b/i), cv = rest.match(/(?:curve|เคิร์ฟ|โค้ง)\s*([BCD])/i);
+    if (/ย้าย/.test(t)) { const b = p.nodes.filter((q) => q.type === 'board' && q.id !== n.id && t.toLowerCase().includes(q.name.toLowerCase())).pop(); if (b && n !== root && !treeOf(p, n.id).includes(b.id)) { n.parent = b.id; n.pos = null; say.push(`ย้าย ${n.name} ไป ${b.name}`); } }
+    const wt = rest.match(/\b(nyy|vct|cv|frc|thw|iec\s*01)\b|xlpe|ทนไฟ/i); if (wt) { const u = wt[0].toLowerCase().replace(/\s/g, ''); n.wire = u === 'thw' || u === 'iec01' ? 'IEC01' : u === 'xlpe' ? 'CV' : u === 'ทนไฟ' ? 'FRC' : u.toUpperCase(); n.aT = false; say.push(`ชนิดสาย ${n.wire}`); }
+    if (mm != null) { if (SIZES.includes(mm)) { n.size = mm; n.runs = 1; n.aC = false; say.push(`สาย ${mm} mm²`); } else return { say: [`ไม่มีสาย ${mm} mm² ในรายการ ขนาดที่ใช้ได้ ${SIZES.join(', ')}`] }; } if (A != null) { if (BREAKERS.includes(A)) { n.In = A; n.aB = false; say.push(`เบรกเกอร์ ${A} A`); } else return { say: [`ไม่มีเบรกเกอร์ ${A} A ในรายการ`] }; }
+    if (len) { n.len = len; say.push(`ระยะ ${len} ม.`); } if (kw && n.type === 'load') { n.kW = kw; say.push(`โหลด ${kw} kW`); } if (L && n.phases === 1) { n.ph = L[1] - 1; say.push(`เฟส ${PH[n.ph]}`); } if (cv) { n.curve = cv[1].toUpperCase(); n.aB = false; say.push(`Curve ${n.curve}`); }
     if (say.length) { p.nodes = normalize(p).nodes; const F = check(p).filter((x) => x.node === n.id && (x.sev === 'fail' || x.sev === 'warn')); return done([`${n.name}: ${say.join(' ')}`, F.length ? 'หลังเปลี่ยนมีข้อที่ต้องดู' : 'หลังเปลี่ยนผ่านเกณฑ์ของวงจรนี้'], { F, sel: n.id }); }
   }
   const d = diagnose(p0, t, ctx.sel); if (d) return { say: [`อาการ: ${d.title}`], diag: d, F: d.F, sel: d.node, safe: SAFE, actions: d.cmd && d.F.length ? [d.cmd] : [] };
-  if (/ทำไม|เพราะอะไร|เท่าไร|เท่าไหร่|กี่|อธิบาย|สถานะ|ข้อมูล|ใช้สาย|ใช้เบรกเกอร์/.test(t) && target) { const S = solve(p0), n = target, r = S.R[n.id], F = check(p0, S).filter((x) => x.node === n.id); return { say: [`${n.name}: ${fmt(Math.abs(r.kW))} kW กระแส ${fmt(r.Ib)} A ${r.phases === 1 ? PH[r.ph] : '3 เฟส'}`, `เบรกเกอร์ ${n.curve}${n.In} A ${n.kA} kA ${n.rcd === 'none' ? '' : RCDS[n.rcd]} สาย ${sizeText(n)} mm² รับได้ ${fmt(r.Iz)} A ยาว ${n.len} ม.`, `แรงดันตกรวม ${fmt(r.cum)}% ลัดวงจรต้นสาย ${fmt(r.ikStart / 1000)} kA ปลายสาย ${fmt(r.ikEnd / 1000)} kA`], F, sel: n.id }; }
+  if (/ทำไม|เพราะอะไร|เท่าไร|เท่าไหร่|กี่|อธิบาย|สถานะ|ข้อมูล|ใช้สาย|ใช้เบรกเกอร์/.test(t) && target) { const S = solve(p0), n = target, r = S.R[n.id], F = check(p0, S).filter((x) => x.node === n.id); return { say: [`${n.name}: ${fmt(Math.abs(r.kW))} kW กระแส ${fmt(r.Ib)} A ${r.phases === 1 ? PH[r.ph] : '3 เฟส'}`, `เบรกเกอร์ ${n.curve}${n.In} A ${n.kA} kA ${n.rcd === 'none' ? '' : RCDS[n.rcd]} สาย ${cableText(n)} mm² รับได้ ${fmt(r.Iz)} A ยาว ${n.len} ม.`, `แรงดันตกรวม ${fmt(r.cum)}% ลัดวงจรต้นสาย ${fmt(r.ikStart / 1000)} kA ปลายสาย ${fmt(r.ikEnd / 1000)} kA`], F, sel: n.id }; }
   const L = parseLoads(t); if (L.length && /\d/.test(t)) return run(p0, 'เพิ่ม ' + t, ctx);
   return { say: ['ยังไม่เข้าใจคำสั่งนี้ ลองแบบตัวอย่างด้านล่าง หรือบอกอาการ เช่น "เบรกเกอร์แอร์ทริปบ่อย" "ไฟตกปลายสาย"'], actions: HELP };
 }

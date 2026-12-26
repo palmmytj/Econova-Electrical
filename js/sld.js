@@ -1,5 +1,5 @@
 // ตัวเขียน Single Line Diagram ด้วย SVG: เลือก ลากย้ายวงจร ซูม และส่งออก
-import { KINDS, PH, kidsOf, rootOf, treeOf, sizeText, powerText, fmt } from './model.js';
+import { KINDS, PH, kidsOf, rootOf, treeOf, cableText, powerText, fmt } from './model.js';
 import { layout, dropAt, DROP } from './layout.js';
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const INK = '#0b1a14', MUT = '#52625b', EM = '#007a4d', RED = '#c81e2b', AMB = '#9a5b00', OFF = '#a9b5af', FONT = '"Noto Sans Thai","Schibsted Grotesk",Tahoma,sans-serif';
@@ -32,7 +32,7 @@ export function draw(p, S, F, { sel, sim, L = layout(p), grid = true } = {}) {
     g += breaker(x, y, tr, col, n.rcd !== 'none') + ln(x, y + 56, x, board ? end : y + 176, col) + `<path d="M${x - 5} ${y + 112}l10 -7" stroke="${col}" stroke-width="1.3"/>${r.phases === 3 ? `<path d="M${x - 5} ${y + 108}l10 -7M${x - 5} ${y + 116}l10 -7" stroke="${col}" stroke-width="1.3"/>` : ''}`;
     const tx = x + 14, tc = off ? OFF : INK;
     g += T(tx, y + 17, `${n.curve}${n.In} A`, { w: 700, c: tc }) + T(tx, y + 31, `${r.phases === 3 ? '3P' : '1P'} ${n.kA} kA`, { s: 10.5, c: MUT }) + (n.rcd !== 'none' ? T(tx, y + 50, { AC30: 'AC 30mA', A30: 'A 30mA', A30DC: 'A+6mA DC', B30: 'B 30mA', A300S: '300mA S' }[n.rcd], { s: 10, c: off ? OFF : EM, w: 600 }) : '');
-    g += T(tx, y + 96, `${sizeText(n)} mm²`, { w: 600, s: 11.5, c: tc }) + T(tx, y + 110, `PE ${n.pe} · ${n.len} ม.`, { s: 10.5, c: MUT }) + T(tx, y + 130, off ? '0 A' : `${fmt(r.Ib)} A`, { w: 700, s: 12.5, c: off ? OFF : r.Ib > n.In ? RED : EM }) + T(tx, y + 145, off ? '' : `ตก ${fmt(r.cum)}%`, { s: 10.5, c: r.cum > 5 ? RED : MUT });
+    g += T(tx, y + 96, `${cableText(n)}`, { w: 600, s: 11.5, c: tc }) + T(tx, y + 110, `PE ${n.pe} · ${n.len} ม.`, { s: 10.5, c: MUT }) + T(tx, y + 130, off ? '0 A' : `${fmt(r.Ib)} A`, { w: 700, s: 12.5, c: off ? OFF : r.Ib > n.In ? RED : EM }) + T(tx, y + 145, off ? '' : `ตก ${fmt(r.cum)}%`, { s: 10.5, c: r.cum > 5 ? RED : MUT });
     if (st) g += `<g transform="translate(${x - 26} ${y + 22})"><path d="M0 -11L12 10H-12Z" fill="${st === 'fail' ? RED : '#f2b705'}"/><text x="0" y="8" text-anchor="middle" font-size="13" font-weight="700" fill="${st === 'fail' ? '#fff' : INK}">!</text></g>`;
     if (tr) g += `<g transform="translate(${x - 38} ${y + 48})"><rect x="-20" y="-10" width="40" height="18" rx="4" fill="${RED}"/><text x="0" y="4" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">TRIP</text></g>`;
     if (board) { const c = off ? OFF : INK; g += ln(a.b0, end, a.b1, end, c, 6) + `<rect x="${a.b0 - 4}" y="${end - 27}" width="${Math.min(x - a.b0 - 6, 150)}" height="22" fill="transparent"/>` + T(a.b0, end - 24, clip(n.name, 24), { w: 700, s: 14, c }) + T(a.b0, end - 9, `${r.phases === 3 ? r.A.map(fmt).join(' / ') : fmt(r.Ib)} A${n.df < 1 ? ` · DF ${n.df}` : ''}`, { s: 11, c: MUT }); }

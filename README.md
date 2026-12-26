@@ -10,6 +10,7 @@
 | js/agent.js | Agent ภาษาไทย ทำงานด้วยกฎในเครื่อง ไม่มีค่า API |
 | js/devices.js, models/ | คลังอุปกรณ์และโมเดล 3 มิติ คัดลอกจาก Econova-Build v15 |
 | js/layout.js, js/sld.js | จัดผังและเขียน Diagram |
+| js/panel.js | หน้าตู้ไฟ ลากย้ายช่องเบรกเกอร์ |
 | js/scene.js | ฉาก 3 มิติ (three.js) สร้างจาก Diagram เดียวกัน |
 | js/main.js, js/session.js | หน้าจอ บันทึก แชร์ ส่งออก และสิทธิ์ |
 | data/rules.json | ข้อกำหนดพร้อมแหล่งที่มา ใช้อ้างอิง ยังไม่ได้โหลดในเว็บ |
