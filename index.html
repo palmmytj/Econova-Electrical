@@ -3,43 +3,48 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ECO NOVA Electrical</title>
+<title>ECO NOVA Electrical · ออกแบบและจำลองระบบไฟฟ้า</title>
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#04140d">
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@600;800&family=Noto+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
-<style>
-:root{color-scheme:light;--ink:#0b1a14;--mut:#52625b;--ln:#d5ddd9;--em:#007a4d;--red:#c81e2b}
-*{box-sizing:border-box}[hidden]{display:none!important}
-body{margin:0;color:var(--ink);background:#f4f8f6;font:16px/1.6 "Noto Sans Thai","Schibsted Grotesk",system-ui,sans-serif}
-header{display:flex;align-items:center;gap:10px;padding:10px 16px;background:#fff;border-bottom:1px solid var(--ln)}
-header img{height:36px}h1{font-size:20px;margin:0}h2{margin:0 0 8px;font-size:22px}
-#who{margin-left:auto;color:var(--mut)}
-main{max-width:420px;margin:12vh auto 0;padding:0 16px}
-label{display:block;margin:14px 0 4px}
-input,button{font:inherit;width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--ln);border-radius:8px;background:#fff;color:inherit}
-button{cursor:pointer}header button{width:auto}#go{margin-top:20px;background:var(--em);border-color:var(--em);color:#fff;font-weight:600}
-:focus-visible{outline:3px solid #00a86b;outline-offset:1px}
-#err{color:var(--red);min-height:1.6em;margin:8px 0}p{margin:0 0 8px}
-</style>
+<link rel="stylesheet" href="app.css?v=2">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","./js/session.js":"./js/session.js?v=2","./js/electrical.js":"./js/electrical.js?v=2","./js/model.js":"./js/model.js?v=2","./js/layout.js":"./js/layout.js?v=2","./js/devices.js":"./js/devices.js?v=2","./js/agent.js":"./js/agent.js?v=2","./js/sld.js":"./js/sld.js?v=2","./js/scene.js":"./js/scene.js?v=2"}}</script>
 </head>
 <body>
-<header><img src="logo.png" alt="ECO NOVA Engineering"><h1>Electrical</h1><span id="who"></span><button id="out" hidden>ออกจากระบบ</button></header>
-<main>
+<div id="gate"><div>
+<img src="logo.png" alt="ECO NOVA Engineering">
 <p id="wait" role="status">กำลังตรวจสิทธิ์…</p>
 <form id="login" hidden>
-<h2>เข้าสู่ระบบ</h2>
+<h2>เข้าสู่ระบบ Electrical</h2>
 <p>ใช้บัญชีเดียวกับ Airflow และ Build</p>
 <label for="user">ชื่อผู้ใช้หรืออีเมล</label><input id="user" autocomplete="username" required>
 <label for="pass">รหัสผ่าน</label><input id="pass" type="password" autocomplete="current-password" required>
-<button id="go">เข้าสู่ระบบ</button>
+<button id="go" class="pri">เข้าสู่ระบบ</button>
 <p id="err" role="alert"></p>
-</form>
-<section id="home" hidden><h2>กำลังเตรียมระบบ</h2><p>บัญชีของคุณใช้งาน Electrical ได้แล้ว ตัวจำลองไฟฟ้า 3 มิติจะเปิดที่หน้านี้</p></section>
-</main>
+</form></div></div>
+<div id="app" hidden>
+<header><img src="logo.png" alt="ECO NOVA Engineering"><h1>Electrical</h1><input id="pName" aria-label="ชื่อโปรเจกต์" maxlength="120">
+<button id="bNew">ใหม่</button><button id="bOpen">เปิด</button><button id="bSave" class="pri">บันทึก</button><button id="bShare">แชร์</button><button id="bOut">ส่งออก</button><button id="bUndo" title="Ctrl+Z">ย้อน</button><button id="bRedo" title="Ctrl+Y">ทำซ้ำ</button>
+<span id="who"></span><button id="out">ออกจากระบบ</button></header>
+<nav class="tools" aria-label="เครื่องมือ">
+<div class="seg" role="group" aria-label="มุมมอง"><button data-v="sld">Diagram</button><button data-v="v3">3 มิติ</button><button data-v="split">สองจอ</button><button data-v="tab">ตารางโหลด</button></div>
+<button id="aDev">+ อุปกรณ์</button><button id="aBoard">+ ตู้ไฟ</button><button id="aCopy">ทำสำเนา</button><button id="aDel" class="dang">ลบ</button><span class="sp"></span><button id="aFix">แก้ให้ผ่านเกณฑ์</button></nav>
+<main><div id="views">
+<div id="sld"><div class="cv" style="height:100%"></div><div class="ov"><button id="zIn" aria-label="ซูมเข้า">+</button><button id="zOut" aria-label="ซูมออก">−</button><button id="zFit">พอดีจอ</button><button id="tMove" hidden aria-pressed="false">ลากย้ายวงจร</button></div></div>
+<div id="v3"><div id="labs"></div><div class="ov"><button id="c3Fit">ทั้งห้อง</button><button id="c3Sel">ดูใกล้</button><button id="c3Brk">ดูเบรกเกอร์</button><button id="tFlow" aria-pressed="true">กระแสไหล</button><button id="tLab" aria-pressed="true">ป้ายชื่อ</button><button id="tNight" aria-pressed="false">กลางคืน</button><button id="tSun" aria-pressed="false" hidden>แดดจัด</button></div></div>
+<div id="tab"></div>
+<div id="simBar" hidden style="position:absolute" role="status"></div>
+</div>
+<aside id="side"><div id="tabs" role="tablist"><button role="tab" data-t="pProp">คุณสมบัติ</button><button role="tab" data-t="pChk">ตรวจสอบ</button><button role="tab" data-t="pSim">จำลองเหตุ</button><button role="tab" data-t="pAgent">Agent</button></div>
+<div class="pan" id="pProp"></div><div class="pan" id="pChk"></div><div class="pan" id="pSim"></div>
+<div class="pan" id="pAgent"><div id="log" aria-live="polite"></div><form id="ask"><input id="q" aria-label="สั่งหรือถาม Agent" placeholder="สั่งออกแบบ หรือบอกอาการที่พบ" autocomplete="off"><button class="pri">ส่ง</button></form></div></aside></main></div>
+<dialog id="dlg"></dialog><div id="toast" role="status" hidden></div><div id="print"></div>
+<script>addEventListener('load',()=>setTimeout(()=>{if(!window.APP_OK)document.getElementById('wait').textContent='โหลดโปรแกรมไม่ครบ ตรวจอินเทอร์เน็ตแล้วรีเฟรชหน้า'},4000))</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-<script type="module" src="js/main.js"></script>
+<script src="models/lib.js"></script><script src="models/models.js"></script><script src="models/catalog.js"></script><script src="models/catalog2.js"></script><script src="models/catalog3.js"></script>
+<script type="module" src="js/main.js?v=2"></script>
 </body>
 </html>

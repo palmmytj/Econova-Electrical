@@ -5,16 +5,17 @@ const ph = (p) => { if (p !== 1 && p !== 3) throw new RangeError('phases ต้�
 const ratio = (o) => { pos(o); for (const [k, v] of Object.entries(o))
   if (v > 1) throw new RangeError(`${k} ต้องไม่เกิน 1`); };
 
-export const SIZES = [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70, 95, 120];
+export const SIZES = [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70, 95, 120, 150, 185, 240, 300];
 // IEC 60228 ทองแดงตีเกลียว ที่ 20°C (Ω/km)
-const R20 = [12.1, 7.41, 4.61, 3.08, 1.83, 1.15, 0.727, 0.524, 0.387, 0.268, 0.193, 0.153];
+const R20 = [12.1, 7.41, 4.61, 3.08, 1.83, 1.15, 0.727, 0.524, 0.387, 0.268, 0.193, 0.153, 0.124, 0.0991, 0.0754, 0.0601];
 // IEC 60364-5-52 วิธี B1 PVC 70°C ที่อากาศ 30°C; แปลงเป็นฐาน 40°C ด้วย 0.87
 // เป็นค่าประมาณของ วสท. ตาราง 5-20 ต้องเทียบเล่มจริงก่อนใช้งาน
-const B1 = { 2: [17.5, 24, 32, 41, 57, 76, 101, 125, 151, 192, 232, 269],
-             3: [15.5, 21, 28, 36, 50, 68, 89, 110, 134, 171, 207, 239] };
+const B1 = { 2: [17.5, 24, 32, 41, 57, 76, 101, 125, 151, 192, 232, 269, 300, 341, 400, 458],
+             3: [15.5, 21, 28, 36, 50, 68, 89, 110, 134, 171, 207, 239, 262, 296, 346, 394] };
 const GROUP = [1, 0.8, 0.7, 0.65, 0.6, 0.57, 0.54, 0.52, 0.5];
-export const BREAKERS = [6, 10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250];
+export const BREAKERS = [6, 10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500];
 
+export const resistance20 = (size) => { const i = SIZES.indexOf(size); if (i < 0) throw new RangeError('ไม่มีขนาดสายนี้'); return R20[i]; };
 export const ampacity = (size, loaded) => {
   const i = SIZES.indexOf(size);
   if (i < 0 || !B1[loaded]) throw new RangeError('ไม่มีขนาดสายหรือจำนวนตัวนำนี้');
@@ -56,7 +57,7 @@ export const sizeCable = ({ amps, length, volts, phases = 1, pf = 1, ambient = 4
     if (Iz >= Math.max(In, minAmpacity) && drop.percent <= maxDropPercent)
       return { size, breaker: In, Ib: amps, Iz, drop };
   }
-  throw new RangeError('ไม่มีขนาดสายถึง 120 mm² ที่ผ่าน ต้องเดินขนานหรือเปลี่ยนวิธีติดตั้ง');
+  throw new RangeError('ไม่มีขนาดสายถึง 300 mm² ที่ผ่าน ต้องเดินขนานหรือเปลี่ยนวิธีติดตั้ง');
 };
 // ลัดวงจร 3 เฟสที่ขั้วทุติยภูมิ ต้นทางไม่จำกัด (ค่าอนุรักษ์)
 export const transformerFault = ({ kVA, volts = 400, zPercent }) => {

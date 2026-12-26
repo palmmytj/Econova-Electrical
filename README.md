@@ -1,16 +1,21 @@
 # ECO NOVA Electrical
-เว็บจำลองระบบไฟฟ้า 3 มิติ ที่ electrical.econovaengineer.com สถานะ: เตรียมโครงสร้าง ยังไม่ได้สร้างตัวจำลอง
+เว็บออกแบบ Single Line Diagram และจำลองระบบไฟฟ้า 3 มิติ ที่ electrical.econovaengineer.com
 
 เป็นเว็บ static ไม่มีขั้นตอน build โครงเดียวกับ Airflow และ Build
 
 | ส่วน | หน้าที่ |
 |---|---|
-| index.html, js/main.js, js/session.js | หน้าเข้าสู่ระบบและตรวจสิทธิ์ |
-| js/electrical.js | แกนคำนวณไฟฟ้า |
-| data/rules.json | ข้อกำหนดพร้อมแหล่งที่มาและระดับความเชื่อมั่น |
+| js/electrical.js | สูตรพื้นฐานและตารางสาย |
+| js/model.js | แก้วงจรทั้งระบบ ตรวจข้อกำหนด เลือกขนาด และจำลองเหตุ (ไม่มี DOM) |
+| js/agent.js | Agent ภาษาไทย ทำงานด้วยกฎในเครื่อง ไม่มีค่า API |
+| js/devices.js, models/ | คลังอุปกรณ์และโมเดล 3 มิติ คัดลอกจาก Econova-Build v15 |
+| js/layout.js, js/sld.js | จัดผังและเขียน Diagram |
+| js/scene.js | ฉาก 3 มิติ (three.js) สร้างจาก Diagram เดียวกัน |
+| js/main.js, js/session.js | หน้าจอ บันทึก แชร์ ส่งออก และสิทธิ์ |
+| data/rules.json | ข้อกำหนดพร้อมแหล่งที่มา ใช้อ้างอิง ยังไม่ได้โหลดในเว็บ |
 | tests/ | ทดสอบด้วย `npm test` |
-| supabase/migrations/ | โครงฐานข้อมูล |
-| .claude/skills/thai-electrical-expert/ | ผู้เชี่ยวชาญไฟฟ้าและแผนเว็บ 3 มิติ |
+
+เมื่อแก้ไฟล์ JS หรือ CSS ให้เพิ่มเลข `?v=` ใน index.html ทุกจุดพร้อมกัน
 
 - **โฮสต์:** GitHub Pages จาก branch `main`
 - **โดเมน:** Cloudflare DNS, CNAME `electrical` ไปที่ `palmmytj.github.io` แบบ DNS only
