@@ -1,6 +1,8 @@
 // โมเดลวงจรแบบ radial: แหล่งจ่าย -> MDB -> ตู้ย่อย/โหลด
 // แก้ทั้งระบบแบบ phasor แยก 3 เฟสและนิวทรัล ไม่มี DOM ในไฟล์นี้ จึงทดสอบด้วย Node ได้
 import { SIZES, BREAKERS, WIRES, ampacity, tempFactor, groupFactor, resistance20 } from './electrical.js';
+import { ENC, WAYS, wayOf, wayFactor, gearOf } from './gear.js';
+export { ENC, WAYS, wayOf };
 
 export const KINDS = {
   light:  { name: 'แสงสว่าง', kW: 0.6, pf: 0.95, len: 20, In: 10, curve: 'C' },
@@ -11,8 +13,12 @@ export const KINDS = {
   ev:     { name: 'EV Charger', kW: 7.36, pf: 1, len: 15, In: 16, curve: 'C', rcd: 2, k: 1, cable: 1.25 },
   pv:     { name: 'โซลาร์เซลล์ (Inverter)', kW: 5, pf: 1, len: 20, In: 16, curve: 'C', k: 1.25 },
   cap:    { name: 'Capacitor bank', kW: 50, pf: 1, len: 5, In: 16, curve: 'C', phases: 3, k: 1.5 },
+  spare:  { name: 'เบรกเกอร์สำรอง (ยังไม่มีโหลด)', kW: 0, pf: 1, len: 10, In: 16, curve: 'C' },
+  spd:    { name: 'กันไฟกระชาก (SPD)', kW: 0, pf: 1, len: 1, In: 32, curve: 'C' },
   other:  { name: 'โหลดอื่น', kW: 2, pf: 0.9, len: 20, In: 16, curve: 'C' },
 };
+// อุปกรณ์ในตู้ที่ไม่กินไฟ ไม่มีสายออกไปหาโหลด
+export const idle = (n) => n.kind === 'spare' || n.kind === 'spd';
 export const RCDS = { none: 'ไม่มี', AC30: 'Type AC 30 mA', A30: 'Type A 30 mA', A30DC: 'Type A 30 mA + ตรวจ DC 6 mA', B30: 'Type B 30 mA', A300S: 'Type A 300 mA หน่วงเวลา' };
 const RCD_MA = { AC30: 30, A30: 30, A30DC: 30, B30: 30, A300S: 300 };
 export const KAS = [6, 10, 15, 25, 36, 50, 65, 85, 100];
@@ -30,6 +36,10 @@ let seq = 0;
 export const uid = () => 'n' + Date.now().toString(36) + (seq++).toString(36);
 export const peFor = (s) => (s <= 16 ? s : s <= 35 ? 16 : SIZES.find((q) => q >= s / 2));
 const peEv = (s) => (s <= 10 ? s : s <= 35 ? 16 : SIZES.find((q) => q >= s / 2));
+const rho = (n) => WIRES[n.wire].al ?? 1, okSize = (n, s) => s >= (WIRES[n.wire].min ?? 0) && s <= (WIRES[n.wire].max ?? 1e4);
+const accs = (a) => (Array.isArray(a) ? a : []).filter((q) => Array.isArray(q) && typeof q[0] === 'string' && /^\w{1,24}$/.test(q[0]) && (!globalThis.BLIB || gearOf(q[0]))).slice(0, 40).map((q) => [q[0], Math.round(num(q[1], 1, 1, 99))]);
+// กระแสสตาร์ตตามชุดสตาร์ตที่ใส่ในวงจร
+export const startX = (n) => Math.min(KINDS[n.kind]?.start ?? 0, ...(n.acc ?? []).map((q) => gearOf(q[0])?.st ?? 99));
 const peNeed = (n) => (n.kind === 'ev' ? peEv : peFor)(n.size);
 
 // ข้อมูลจากไฟล์หรือจากคนอื่นต้องผ่านตรงนี้เสมอ
@@ -38,17 +48,17 @@ export function normalize(raw) {
   const p = { v: 1, name: str(raw?.name, 'โปรเจกต์ใหม่', 120), building: pick(raw?.building, ['house', 'public', 'factory', 'other'], 'other'),
     src: { kind: pick(s.kind, ['utility', 'transformer'], 'utility'), phases, volts: phases === 1 ? num(s.volts, 230, 200, 260) : num(s.volts, 400, 200, 690),
       kVA: num(s.kVA, 500, 10, 5000), z: num(s.z, 4, 1, 15), kA: num(s.kA, phases === 1 ? 6 : 10, 0.2, 100),
-      earth: pick(s.earth, ['TN', 'TT'], 'TN'), RA: num(s.RA, 5, 0.1, 1000), RB: num(s.RB, 5, 0.1, 1000), meter: pick(s.meter, Object.keys(METERS), 'none'), gen: num(s.gen, 0, 0, 5000) }, nodes: [] };
+      earth: pick(s.earth, ['TN', 'TT'], 'TN'), RA: num(s.RA, 5, 0.1, 1000), RB: num(s.RB, 5, 0.1, 1000), meter: pick(s.meter, Object.keys(METERS), 'none'), gen: num(s.gen, 0, 0, 5000), acc: accs(s.acc) }, nodes: [] };
   if (p.src.kind === 'transformer' && p.src.phases === 1) { p.src.phases = 3; p.src.volts = 400; }
   const list = (Array.isArray(raw?.nodes) ? raw.nodes : []).slice(0, 400), ids = new Set(), one = (n, i) => {
     const type = n?.type === 'board' ? 'board' : 'load', kind = pick(n?.kind, Object.keys(KINDS), 'other'), K = KINDS[kind];
     const id = typeof n?.id === 'string' && /^[\w-]{1,40}$/.test(n.id) && !ids.has(n.id) ? n.id : uid(); ids.add(id);
     return { id, type, parent: typeof n?.parent === 'string' ? n.parent : null, name: str(n?.name, type === 'board' ? `DB${i}` : K.name),
-      ...(type === 'load' ? { kind, model: typeof n?.model === 'string' && /^\w{1,24}$/.test(n.model) ? n.model : '', kW: num(n?.kW, K.kW, 0.001, 5000), qty: Math.round(num(n?.qty, 1, 1, 200)), pf: num(n?.pf, K.pf, 0.1, 1), eff: num(n?.eff, K.eff ?? 1, 0.1, 1) } : { df: num(n?.df, 1, 0.1, 1) }),
+      ...(type === 'load' ? { kind, model: typeof n?.model === 'string' && /^\w{1,24}$/.test(n.model) ? n.model : '', kW: K.kW === 0 ? 0 : num(n?.kW || undefined, K.kW, 0.001, 5000), qty: Math.round(num(n?.qty, 1, 1, 200)), pf: num(n?.pf, K.pf, 0.1, 1), eff: num(n?.eff, K.eff ?? 1, 0.1, 1) } : { df: num(n?.df, 1, 0.1, 1) }),
       phases: n?.phases === 1 ? 1 : n?.phases === 3 ? 3 : type === 'board' ? p.src.phases : K.phases ?? 1, ph: pick(n?.ph, [0, 1, 2], 0),
       In: pick(Number(n?.In), BREAKERS, type === 'board' ? 63 : K.In), curve: pick(n?.curve, ['B', 'C', 'D'], K.curve), kA: pick(Number(n?.kA), KAS, 6), rcd: pick(n?.rcd, Object.keys(RCDS), 'none'),
       size: pick(Number(n?.size), SIZES, 2.5), runs: Math.round(num(n?.runs, 1, 1, 8)), pe: pick(Number(n?.pe), SIZES, 2.5), wire: pick(n?.wire, Object.keys(WIRES), 'IEC01'),
-      aB: n?.aB !== false, aC: n?.aC !== false, aT: n?.aT !== false, pos: Number.isInteger(n?.pos) && n.pos >= 0 && n.pos < 400 ? n.pos : null, len: num(n?.len, type === 'board' ? 20 : K.len, 0.5, 5000), amb: num(n?.amb, 40, 10, 60), grp: Math.round(num(n?.grp, 1, 1, 9)) };
+      aB: n?.aB !== false, aC: n?.aC !== false, aT: n?.aT !== false, pos: Number.isInteger(n?.pos) && n.pos >= 0 && n.pos < 400 ? n.pos : null, len: num(n?.len, type === 'board' ? 20 : K.len, 0.5, 5000), way: pick(n?.way, Object.keys(WAYS), ''), np: n?.np === true, acc: accs(n?.acc), ...(type === 'board' ? { enc: pick(n?.enc, Object.keys(ENC), '') } : {}), amb: num(n?.amb, 40, 10, 60), grp: Math.round(num(n?.grp, 1, 1, 9)) };
   };
   p.nodes = list.map(one);
   let root = p.nodes.find((n) => n.type === 'board' && !p.nodes.some((q) => q.id === n.parent));
@@ -102,8 +112,8 @@ export function solve(p, opt = {}) {
   };
   if (root) down(root, { n: src.phases, ph: src.phases === 1 ? 0 : null });
   const go = (n, z) => {
-    const r = R[n.id], one = r.phases === 1, km = n.len / 1000 / n.runs, r20 = resistance20(n.size) * km, hot = hotOf(n), x = X * km, rpe = resistance20(n.pe) * km;
-    r.Iz = ampacity(n.size, one ? 2 : 3, n.wire) * tempFactor(n.amb, WIRES[n.wire].t) * groupFactor(n.grp) * n.runs;
+    const r = R[n.id], one = r.phases === 1, km = n.len / 1000 / n.runs, r20 = resistance20(n.size) * rho(n) * km, hot = hotOf(n), x = X * km, rpe = resistance20(n.pe) * km;
+    r.Iz = ampacity(n.size, one ? 2 : 3, n.wire) * tempFactor(n.amb, WIRES[n.wire].t) * groupFactor(n.grp) * wayFactor(wayOf(p, n), n.size, WIRES[n.wire].t) * n.runs;
     // ส่วนจริงและส่วนรีแอกทีฟของแต่ละเฟส ใช้เฟสที่ตกมากสุด
     const vk = (one ? [r.ph] : [0, 1, 2]).map((k) => { const t = k * 2 * Math.PI / 3, c = Math.cos(t), s = Math.sin(t), [a, b] = r.I[k]; return [a * c - b * s, -(a * s + b * c)]; });
     r.vk = vk; r.vm = (one ? 2 : 1) / U0 * 100; r.vd = r.vm * Math.max(...vk.map(([a, b]) => a * r20 * hot + b * x));
@@ -123,7 +133,7 @@ export function solve(p, opt = {}) {
 // sev: fail = ผิดหลักวิศวกรรมหรือข้อกำหนดที่ยืนยันแล้ว, warn = ควรแก้, verify = ต้องเทียบต้นฉบับ/ผู้ผลิต, info
 const f1 = (x) => (x >= 100 ? Math.round(x).toLocaleString('en-US') : String(+x.toFixed(x < 10 ? 2 : 1)));
 export const fmt = f1;
-export const powerText = (n) => { const u = n.kind === 'cap' ? 'kvar' : 'kW'; return `${n.qty > 1 ? n.qty + '×' : ''}${n.kW < 1 && u === 'kW' ? f1(n.kW * 1000) + ' W' : f1(n.kW) + ' ' + u}`; };
+export const powerText = (n) => { if (idle(n)) return n.kind === 'spd' ? 'ไม่กินไฟ' : 'ไม่มีโหลด'; const u = n.kind === 'cap' ? 'kvar' : 'kW'; return `${n.qty > 1 ? n.qty + '×' : ''}${n.kW < 1 && u === 'kW' ? f1(n.kW * 1000) + ' W' : f1(n.kW) + ' ' + u}`; };
 export const sizeText = (n) => `${n.runs > 1 ? n.runs + '×' : ''}${n.size}`;
 export const cableText = (n) => `${n.wire} ${sizeText(n)}`;
 export function check(p, S = solve(p)) {
@@ -134,11 +144,12 @@ export function check(p, S = solve(p)) {
     const r = R[n.id], K = KINDS[n.kind], nm = n.name; if (!r) continue;
     if (r.bad) add('phase', n, 'load', 'fail', `${nm}: โหลด 3 เฟสต่ออยู่กับตู้ 1 เฟส`, 'ตู้ต้นทางมีไฟเฟสเดียว โหลดนี้จึงทำงานไม่ได้', 'ย้ายไปต่อกับตู้ 3 เฟส หรือเปลี่ยนโหลดเป็น 1 เฟส', IEC, 'C');
     if (r.Ib > n.In * 1.0001) add('ib', n, 'load', 'fail', `${nm}: กระแสโหลดเกินพิกัดเบรกเกอร์`, `Ib = ${f1(r.Ib)} A มากกว่า In = ${n.In} A`, 'เพิ่มพิกัดเบรกเกอร์พร้อมสาย หรือแบ่งโหลดเป็นหลายวงจร', IEC + ' Ib ≤ In', 'C', true);
+    if (idle(n)) { if (r.ikStart > n.kA * 1000) add('ka', n, 'prot', 'fail', `${nm}: พิกัดตัดลัดวงจรไม่พอ`, `กระแสลัดวงจรที่เบรกเกอร์ ${f1(r.ikStart / 1000)} kA มากกว่าพิกัด ${n.kA} kA`, 'ใช้เบรกเกอร์ที่มี kA สูงขึ้น', IEC + ' ส่วนลัดวงจร', 'C', true); continue; }
     if (n.In > r.Iz * 1.0001) add('iz', n, 'load', 'fail', `${nm}: สายเล็กกว่าพิกัดเบรกเกอร์`, `In = ${n.In} A มากกว่า Iz = ${f1(r.Iz)} A (สาย ${sizeText(n)} mm²) สายอาจร้อนเกินก่อนเบรกเกอร์ตัด`, 'เพิ่มขนาดสาย หรือลดเบรกเกอร์ถ้าโหลดยอมให้ลดได้', IEC + ' In ≤ Iz', 'C', true);
     if (r.cum > VD_MAX && (n.type === 'load' || !S.kids.get(n.id).length)) add('vd', n, 'load', 'warn', `${nm}: แรงดันตกมาก`, `ตกรวมจากต้นทาง ${f1(r.cum)}% (เกณฑ์ตั้งต้น ${VD_MAX}%) เหลือราว ${Math.round(r.volts)} V ที่โหลด`, 'เพิ่มขนาดสาย ลดระยะ หรือย้ายตู้เข้าใกล้โหลด', 'ค่าออกแบบตั้งต้น ต้องตรวจ วสท. 022001-22', 'C', true);
     if (r.ikStart > n.kA * 1000) add('ka', n, 'prot', 'fail', `${nm}: พิกัดตัดลัดวงจรไม่พอ`, `กระแสลัดวงจรที่เบรกเกอร์ ${f1(r.ikStart / 1000)} kA มากกว่าพิกัด ${n.kA} kA เบรกเกอร์อาจเสียหายขณะตัด`, 'ใช้เบรกเกอร์ที่มี kA สูงขึ้น', IEC + ' ส่วนลัดวงจร', 'C', true);
     if (n.type === 'load' && K.k > 1 && n.In < r.Ib * K.k && n.In >= r.Ib) add('mot', n, 'prot', 'warn', `${nm}: เผื่อกระแสมอเตอร์น้อย`, `In = ${n.In} A แต่ 1.25 × ${f1(r.Ib)} = ${f1(1.25 * r.Ib)} A`, 'เพิ่มเบรกเกอร์และสาย แล้วตั้งโอเวอร์โหลดรีเลย์ตามกระแสพิกัด', 'ค่าออกแบบทั่วไป ต้องตรวจ วสท. ตาราง 6-3', 'C', true);
-    if (n.type === 'load' && K.start && K.start * r.Ib >= MAG[n.curve][0] * n.In) add('start', n, 'prot', 'warn', `${nm}: เบรกเกอร์อาจทริปตอนสตาร์ต`, `กระแสสตาร์ตราว ${K.start} เท่า = ${f1(K.start * r.Ib)} A ถึงช่วงปลดทันทีของ Curve ${n.curve} (เริ่มที่ ${MAG[n.curve][0] * n.In} A)`, 'ใช้ Curve D หรือใช้ Star-Delta, Soft starter, VSD', 'กระแสสตาร์ต 6 เท่าเป็นค่าสมมติ ให้ดู nameplate', 'C', true);
+    const sx = startX(n); if (n.type === 'load' && K.start && sx * r.Ib >= MAG[n.curve][0] * n.In) add('start', n, 'prot', 'warn', `${nm}: เบรกเกอร์อาจทริปตอนสตาร์ต`, `กระแสสตาร์ตราว ${sx} เท่า = ${f1(sx * r.Ib)} A ถึงช่วงปลดทันทีของ Curve ${n.curve} (เริ่มที่ ${MAG[n.curve][0] * n.In} A)`, 'ใช้ Curve D หรือใช้ Star-Delta, Soft starter, VSD', 'กระแสสตาร์ต 6 เท่าเป็นค่าสมมติ ให้ดู nameplate', 'C', true);
     if (n.kind === 'pv' && r.phases === 1 && n.kW > 5) add('pv1', n, 'law', 'verify', `${nm}: โซลาร์ 1 เฟสเกิน 5 kW`, `${f1(n.kW)} kW`, 'ตรวจเพดานต่อเฟสกับการไฟฟ้า หรือใช้ Inverter 3 เฟส', 'ระเบียบ กฟน./กฟภ. ยังไม่ได้เทียบต้นฉบับ', 'C');
     const lim = n.type === 'load' ? 0.4 : 5, parentRcd = pathOf(p, n.parent).some((q) => rcdTime(q.rcd, r.ifault * 1000) <= lim);
     if (r.tEarth > lim && !parentRcd) add('zs', n, 'earth', 'fail', `${nm}: ไฟรั่วลงโครงแล้วตัดไม่ทัน`, `กระแสลัดลงดินราว ${f1(r.ifault)} A เบรกเกอร์ ${n.curve}${n.In} ใช้เวลา ${r.tMcb === Infinity ? 'นานมากหรือไม่ตัด' : 'ถึง ' + f1(r.tMcb) + ' วินาที'} แต่ต้องการไม่เกิน ${lim} วินาที`, src.earth === 'TT' ? 'ระบบ TT ต้องพึ่ง RCD ให้ติดตั้งที่วงจรนี้' : 'เพิ่ม RCD หรือเพิ่มขนาดสายเฟสและสายดินให้กระแสลัดลงดินสูงขึ้น', 'หลักการ IEC 60364-4-41', 'C', true);
@@ -150,11 +161,14 @@ export function check(p, S = solve(p)) {
       if (r.Iz < 1.25 * r.Ib) add('evc', n, 'load', 'fail', `${nm}: สาย EV ต้องเผื่อ 125%`, `Iz = ${f1(r.Iz)} A แต่ 1.25 × ${f1(r.Ib)} = ${f1(1.25 * r.Ib)} A`, 'เพิ่มขนาดสาย', EV + ' ข้อ 3.4', 'A', true);
       const up = pathOf(p, n.parent).find((q) => q.rcd !== 'none' && q.rcd !== 'B30'); if (up && n.rcd === 'B30') add('evb', n, 'earth', 'fail', `${nm}: RCD Type B อยู่ใต้ RCD ชนิดอื่น`, `${up.name} มี ${RCDS[up.rcd]} อยู่ต้นทาง กระแสรั่ว DC อาจทำให้ตัวต้นทางไม่ทำงาน`, `แยกวงจร EV ไปต่อก่อน RCD ของ ${up.name}`, EV + ' ข้อ 3.1', 'A');
     }
-    if (LIFE.test(n.model ?? '') && n.wire !== 'FRC') add('frc', n, 'law', 'verify', `${nm}: อาจต้องใช้สายทนไฟ`, `ตอนนี้ใช้ ${WIRES[n.wire].name} กับวงจรที่ต้องทำงานตอนเพลิงไหม้`, 'เปลี่ยนเป็น FRC หรือเปิดให้ระบบเลือกชนิดสาย', 'ต้องตรวจ วสท. บทที่ 12', 'C', true);
+    const way = wayOf(p, n), W1 = WAYS[way]; if (!okSize(n, n.size)) add('wsz', n, 'load', 'fail', `${nm}: ไม่มีสาย ${WIRES[n.wire].name} ขนาด ${n.size} mm²`, `ชนิดนี้ใช้ได้ช่วง ${WIRES[n.wire].min ?? 1.5} ถึง ${WIRES[n.wire].max ?? 300} mm²`, 'เปลี่ยนขนาดหรือชนิดสาย', 'ช่วงขนาดที่ผลิตทั่วไป', 'C', true);
+    if ((n.wire === 'IEC01' || n.wire === 'THWA') && W1.bare) add('way', n, 'law', 'warn', `${nm}: สายไม่มีเปลือกใช้กับ ${W1.name} ไม่เหมาะ`, `${WIRES[n.wire].name} มีแค่ฉนวน ควรร้อยท่อหรือใช้รางปิด`, 'เปลี่ยนเป็นสายมีเปลือก เช่น NYY หรือ CV หรือเปลี่ยนวิธีเดินสาย', 'แนวปฏิบัติทั่วไป ต้องตรวจ วสท. บทที่ 5', 'C', true);
+    if (n.wire === 'VAF' && W1.shape === 'bury') add('way', n, 'law', 'warn', `${nm}: ห้ามฝังสาย VAF`, 'เปลือกสายแบนไม่ได้ออกแบบให้รับความชื้นและแรงกดในดิน', 'ใช้ NYY หรือ CV', 'แนวปฏิบัติทั่วไป ต้องตรวจ วสท. บทที่ 5', 'C', true);
+    if (LIFE.test(n.model ?? '') && n.wire !== 'FRC' && n.wire !== 'MI') add('frc', n, 'law', 'verify', `${nm}: อาจต้องใช้สายทนไฟ`, `ตอนนี้ใช้ ${WIRES[n.wire].name} กับวงจรที่ต้องทำงานตอนเพลิงไหม้`, 'เปลี่ยนเป็น FRC หรือเปิดให้ระบบเลือกชนิดสาย', 'ต้องตรวจ วสท. บทที่ 12', 'C', true);
     if (n.type === 'board') {
       const kids = S.kids.get(n.id), big = kids.filter((k) => k.In >= n.In);
       if (big.length) add('sel', n, 'prot', 'warn', `${nm}: เบรกเกอร์ลูกไม่เล็กกว่าตัวเมน`, `เมน ${n.In} A แต่ ${big.slice(0, 3).map((k) => `${k.name} ${k.In} A`).join(', ')} ตัวเมนอาจตัดก่อนจนดับทั้งตู้`, 'จัดพิกัดให้ตัวต้นทางใหญ่กว่า แล้วตรวจตาราง selectivity ของผู้ผลิต', 'หลักการประสานการป้องกัน', 'C', true);
-      const hot = kids.filter((k) => R[k.id].ikStart * Math.sqrt(0.02) / WIRES[k.wire].k > k.size * k.runs); if (hot.length) add('i2t', n, 'prot', 'verify', `${nm}: ต้องเช็กสายทนลัดวงจร ${hot.length} วงจร`, `ที่ ${f1(R[hot[0].id].ikStart / 1000)} kA หากตัดใน 0.02 วินาที สายเล็กสุดที่ทนได้คือราว ${f1(R[hot[0].id].ikStart * Math.sqrt(0.02) / WIRES[hot[0].wire].k)} mm² เบรกเกอร์แบบจำกัดกระแสมักปล่อยพลังงานน้อยกว่านี้`, 'เทียบค่า I²t ของเบรกเกอร์จากผู้ผลิตกับ k²S² ของสาย', 'สูตร adiabatic k = 115 (PVC) หรือ 143 (XLPE)', 'C');
+      const hot = kids.filter((k) => !idle(k) && R[k.id].ikStart * Math.sqrt(0.02) / WIRES[k.wire].k > k.size * k.runs); if (hot.length) add('i2t', n, 'prot', 'verify', `${nm}: ต้องเช็กสายทนลัดวงจร ${hot.length} วงจร`, `ที่ ${f1(R[hot[0].id].ikStart / 1000)} kA หากตัดใน 0.02 วินาที สายเล็กสุดที่ทนได้คือราว ${f1(R[hot[0].id].ikStart * Math.sqrt(0.02) / WIRES[hot[0].wire].k)} mm² เบรกเกอร์แบบจำกัดกระแสมักปล่อยพลังงานน้อยกว่านี้`, 'เทียบค่า I²t ของเบรกเกอร์จากผู้ผลิตกับ k²S² ของสาย', 'สูตร adiabatic k = 115 (PVC) หรือ 143 (XLPE)', 'C');
       if (r.phases === 3 && r.Ib > 5) { const av = (r.A[0] + r.A[1] + r.A[2]) / 3, u = (r.Ib - av) / av * 100; if (u > 20) { // บอกให้แก้เฉพาะเมื่อสลับเฟสแล้วดีขึ้นจริง
           const q = clone(p); balance(q); const z = solve(q).R[n.id], zv = (z.A[0] + z.A[1] + z.A[2]) / 3, best = (z.Ib - zv) / zv * 100, can = best < u - 2, now = `L1 ${f1(r.A[0])} / L2 ${f1(r.A[1])} / L3 ${f1(r.A[2])} A นิวทรัล ${f1(r.neutral)} A`;
           add('bal', n, 'load', can ? 'warn' : 'info', `${nm}: โหลดไม่สมดุลเฟส ${Math.round(u)}%`, can ? now : now + ' จำนวนหรือขนาดวงจรแบ่งสามเฟสไม่ลงตัว สลับเฟสแล้วไม่ดีขึ้น', can ? 'ย้ายวงจร 1 เฟสไปเฟสที่ว่างกว่า' : 'ยอมรับได้ถ้ากระแสไม่เกินพิกัด หรือแบ่งโหลดเป็นวงจรย่อยลง', 'ค่าออกแบบตั้งต้น 20%', 'C', can); } }
@@ -180,7 +194,7 @@ export function check(p, S = solve(p)) {
     const total = p.nodes.filter((n) => n.type === 'load' && n.kind !== 'pv' && n.kind !== 'cap').reduce((s, n) => s + R[n.id].kVA, 0), size = src.kind === 'transformer' ? src.kVA : total, need = p.building === 'public' ? 200 : 300;
     const mot = p.nodes.filter((n) => n.kind === 'motor').reduce((s, n) => s + n.kW * n.qty, 0);
     if (size >= need || mot >= 7.5) add('eng', null, 'law', 'info', 'งานออกแบบนี้เข้าเกณฑ์วิศวกรรมควบคุม', size >= need ? `ระบบราว ${f1(size)} kVA ถึงเกณฑ์ ${need} kVA` : `เครื่องจักรกลไฟฟ้ารวม ${f1(mot)} kW ถึงเกณฑ์ 7.5 kW`, 'ให้ผู้มีใบอนุญาตประกอบวิชาชีพวิศวกรรมควบคุมเป็นผู้ออกแบบและลงนาม', 'กฎกระทรวงวิศวกรรมควบคุม พ.ศ. 2565 ข้อ 9(1)(ค)', 'A');
-    if (p.nodes.some((n) => n.type === 'load')) add('amp', null, 'law', 'verify', 'พิกัดกระแสสายเป็นค่าประมาณ', 'คำนวณจาก IEC วิธี B1/B2 เดินร้อยท่อในอากาศ ฐาน 40°C ตรงกับตาราง วสท. เฉพาะจุดที่ตรวจพบ', 'เทียบกับ วสท. ตาราง 5-20 (PVC) และ 5-27 (XLPE) ก่อนใช้งานจริง', 'IEC 60364-5-52', 'C');
+    if (p.nodes.some((n) => n.type === 'load' && !idle(n))) add('amp', null, 'law', 'verify', 'พิกัดกระแสสายเป็นค่าประมาณ', 'คำนวณจาก IEC วิธี B1/B2 เดินร้อยท่อในอากาศ ฐาน 40°C ตรงกับตาราง วสท. เฉพาะจุดที่ตรวจพบ', 'เทียบกับ วสท. ตาราง 5-20 (PVC) และ 5-27 (XLPE) ก่อนใช้งานจริง', 'IEC 60364-5-52', 'C');
   }
   const o = { fail: 0, warn: 1, verify: 2, info: 3 }; return F.sort((a, b) => o[a.sev] - o[b.sev]);
 }
@@ -195,23 +209,23 @@ const CABLES = []; for (const s of SIZES) CABLES.push([s, 1]); for (let r = 2; r
 CABLES.sort((a, b) => a[0] * a[1] - b[0] * b[1] || a[1] - b[1]);
 const LIFE = /^(emlight|exit|exexit|al_dmg203|jockey|fpump|fcp|strobe)$/, MOVE = /^(weld|robot|crane|hoist|jib|gantry|liftt|sciss|agv|stack|sump|spotac|acport)$/, OUTSIDE = /^(pole\w*|himast|garden|walllt|flood\w*|condr|ctower|vrf|rtu|sgate|solar|ev)$/;
 // ชนิดสายที่เหมาะตามการใช้งานและกระแส พร้อมเหตุผลที่แสดงให้ผู้ใช้เห็น
-export function wireFor(n) {
-  const m = n.model ?? ''; if (LIFE.test(m)) return ['FRC', 'วงจรที่ต้องทำงานตอนเพลิงไหม้']; if (MOVE.test(m)) return ['VCT', 'เครื่องที่เคลื่อนหรือสั่น ต้องใช้สายอ่อน'];
+export function wireFor(n, way = n.way) {
+  const m = n.model ?? ''; if (WAYS[way]?.bare && !LIFE.test(m) && !MOVE.test(m)) return n.In > 100 ? ['CV', 'กระแสสูง มีเปลือก เดินบนรางหรือฝังดินได้'] : way === 'clip' && n.phases === 1 && n.In <= 32 && n.type === 'load' ? ['VAF', 'เดินลอยเกาะผนัง'] : ['NYY', 'มีเปลือก เดินบนรางหรือฝังดินได้']; if (LIFE.test(m)) return ['FRC', 'วงจรที่ต้องทำงานตอนเพลิงไหม้']; if (MOVE.test(m)) return ['VCT', 'เครื่องที่เคลื่อนหรือสั่น ต้องใช้สายอ่อน'];
   if (OUTSIDE.test(m) || n.kind === 'pv' || n.kind === 'ev') return ['NYY', 'อยู่ภายนอกหรือโดนแดดฝนได้']; if (n.In > 100) return ['CV', 'กระแสสูง ใช้สายเล็กลงได้']; return ['IEC01', 'เดินร้อยท่อในอาคาร'];
 }
 // fresh = เลือกใหม่หมด, ไม่ fresh = เปลี่ยนเฉพาะค่าที่ไม่พอ, brk/cab = ส่วนที่ให้เปลี่ยน
 export function sizeNode(p, n, fresh = false, { brk = true, cab = true, keepRcd = false } = {}) {
   let r = solve(p).R[n.id]; const K = n.type === 'load' ? KINDS[n.kind] : { k: 1, In: 16, curve: 'C' }, kids = kidsOf(p, n.id);
   if (brk) {
-    if (n.kind === 'motor' && (fresh || 6 * r.Ib >= MAG[n.curve][0] * n.In)) n.curve = 'D';
+    if (n.kind === 'motor' && (fresh || startX(n) * r.Ib >= MAG[n.curve][0] * n.In)) n.curve = 'D';
     const need = Math.max(r.Ib * (K.k ?? 1), K.In, ...(kids.length ? [BREAKERS.find((b) => b > Math.max(...kids.map((k) => k.In))) ?? 2500] : []));
     if (fresh || n.In < need) n.In = BREAKERS.find((b) => b >= need - 1e-6) ?? 2500;
   }
   if (cab) {
-    if (n.aT) n.wire = wireFor(n)[0]; const w = WIRES[n.wire], want = Math.max(n.In, (K.cable ?? 1) * r.Ib), old = n.size * n.runs, f = tempFactor(n.amb, w.t) * groupFactor(n.grp), room = n.type === 'board' ? 2 : Math.max(1, VD_MAX - (r.cum - r.vd)) * 0.98, lo = n.type === 'load' && n.kind === 'light' ? 1.5 : 2.5;
+    if (n.aT) n.wire = wireFor(n, wayOf(p, n))[0]; const w = WIRES[n.wire], want = Math.max(n.In, (K.cable ?? 1) * r.Ib), old = n.size * n.runs, f = tempFactor(n.amb, w.t) * groupFactor(n.grp), room = n.type === 'board' ? 2 : Math.max(1, VD_MAX - (r.cum - r.vd)) * 0.98, lo = n.type === 'load' && n.kind === 'light' ? 1.5 : 2.5;
     for (const [s, runs] of CABLES) {
-      if (!fresh && s * runs < old || s < lo) continue; n.size = s; n.runs = runs; if (ampacity(s, r.phases === 1 ? 2 : 3, n.wire) * f * runs < want) continue;
-      const km = n.len / 1000 / runs; if (r.vm * Math.max(...r.vk.map(([a, b]) => a * resistance20(s) * km * hotOf(n) + b * X * km)) <= room) break;
+      if (!fresh && s * runs < old || s < lo || !okSize(n, s)) continue; n.size = s; n.runs = runs; if (ampacity(s, r.phases === 1 ? 2 : 3, n.wire) * f * wayFactor(wayOf(p, n), s, w.t) * runs < want) continue;
+      const km = n.len / 1000 / runs; if (r.vm * Math.max(...r.vk.map(([a, b]) => a * resistance20(s) * rho(n) * km * hotOf(n) + b * X * km)) <= room) break;
     }
     if (fresh || n.pe < peNeed(n)) n.pe = peNeed(n);
   }
@@ -225,7 +239,7 @@ export function sizeNode(p, n, fresh = false, { brk = true, cab = true, keepRcd 
 }
 // ปรับตามอัตโนมัติทุกครั้งที่แบบเปลี่ยน โดยไม่แตะส่วนที่ผู้ใช้กำหนดเอง
 export function auto(p) {
-  const L = [...p.nodes].sort((a, b) => depth(p, b) - depth(p, a)); for (let i = 0; i < 3; i++) { const was = JSON.stringify(p.nodes); for (const n of L) if (n.aB || n.aC) sizeNode(p, n, true, { brk: n.aB, cab: n.aC, keepRcd: true }); if (JSON.stringify(p.nodes) === was) break; } return p;
+  const L = [...p.nodes].sort((a, b) => depth(p, b) - depth(p, a)); for (let i = 0; i < 3; i++) { const was = JSON.stringify(p.nodes); for (const n of L) if (n.aB || n.aC) sizeNode(p, n, true, { brk: n.aB, cab: n.aC, keepRcd: true }); for (const n of L) if (idle(n)) { const k = solve(p).R[n.id].ikStart; if (n.kA * 1000 < k) n.kA = KAS.find((x) => x * 1000 >= k) ?? 100; } if (JSON.stringify(p.nodes) === was) break; } return p;
 }
 export function balance(p, boardId) {
   const S = solve(p), one = p.nodes.filter((n) => n.type === 'load' && n.phases === 1 && S.R[n.id].phases === 1 && (!boardId || treeOf(p, boardId).includes(n.id)));
@@ -273,6 +287,7 @@ export function simulate(p, { type, node, k = 2, mA = 100 }) {
   const near = same.find((e) => e.id === node) ?? same.sort((a, b) => path.findIndex((q) => q.id === a.id) - path.findIndex((q) => q.id === b.id))[0] ?? null;
   const also = near ? [...new Set(same.filter((e) => e.id !== near.id).map((e) => e.id))] : [], dead = near ? treeOf(p, near.id) : [];
   if (type === 'shock') { const t = Math.min(3, Math.max(0.03, near ? near.t : 3)), lim = 116 / Math.sqrt(t); note = `สมมติร่างกาย 1,000 Ω กระแสราว ${Math.round(amps * 1000)} mA ขีดเสี่ยงหัวใจตามแบบจำลอง IEEE 80 ที่ ${f1(t)} วินาที คือราว ${Math.round(lim)} mA ${amps * 1000 > lim ? 'จึงเกินขีดเสี่ยง' : 'แม้ต่ำกว่าขีดนี้ก็ยังเจ็บหรือบาดเจ็บได้ ไม่ใช่ค่าที่ปลอดภัย'}`; }
+  if (idle(n)) return null;
   if (type === 'overload' && n.kind === 'motor') note = 'เบรกเกอร์มอเตอร์มีไว้กันลัดวงจรเป็นหลัก การป้องกันโหลดเกินต้องใช้โอเวอร์โหลดรีเลย์ตั้งตามกระแส nameplate ซึ่งโปรแกรมนี้ยังไม่จำลอง';
   if (type === 'short' && near) { const q = S.by.get(near.id), ik = S.R[q.id].ikStart; if (ik > q.kA * 1000) note = `คำเตือน: ถ้าลัดวงจรใกล้เบรกเกอร์จะถึง ${f1(ik / 1000)} kA เกินพิกัดตัด ${q.kA} kA`; }
   return { type, node, title, amps, events: ev, trip: near, also, dead, note, path: path.map((q) => q.id), maybe: !near && ev.some((e) => e.maybe) };
@@ -283,7 +298,7 @@ export const timeText = (t) => (t === Infinity ? 'ไม่ตัด' : t < 1 ? 
 
 // ---------- ผังเบรกเกอร์ในตู้ ----------
 export const POLES = 18, BIGS = 4; // โพลต่อแถวราง DIN และจำนวน MCCB ต่อแถว
-export const polesOf = (S, k) => (S.R[k.id].phases === 3 ? 3 : k.kind === 'ev' ? 2 : 1) + (k.rcd !== 'none' ? 2 : 0);
+export const polesOf = (S, k) => (S.R[k.id].phases === 3 ? 3 : k.kind === 'ev' ? 2 : 1) + (k.np && !(k.kind === 'ev' && S.R[k.id].phases === 1) ? 1 : 0) + (k.rcd !== 'none' ? 2 : 0);
 function fill(items, per) { const occ = new Set(), at = {}; let top = 0; for (const { k, w } of items) { const ok = (s) => s >= 0 && s % per + w <= per && Array.from({ length: w }, (_, i) => s + i).every((i) => !occ.has(i)); const home = k.pos ?? 0; let s = home; for (let d = 1; !ok(s); d++) { if (home - d >= 0 && k.pos != null && ok(home - d)) { s = home - d; break; } s = home + d; } for (let i = 0; i < w; i++) occ.add(s + i); at[k.id] = s; top = Math.max(top, s + w); } return { at, rows: Math.max(1, Math.ceil(top / per)) }; }
 // ตำแหน่งจริงของทุกตัว: ตัวใหญ่กว่า 63 A อยู่โซน MCCB ที่เหลืออยู่บนราง DIN
 export function panel(p, S, id, first) {
@@ -296,3 +311,16 @@ export function placeBreaker(p, id, pos) {
   pos = Math.max(0, Math.min(399 - per, pos)); n.pos = Math.min(pos, Math.floor(pos / per) * per + per - w); const Z = panel(p, S, n.parent, id); for (const z of Z) for (const q of z.items) q.k.pos = q.pos;
   const order = Z.flatMap((z) => z.items.sort((a, b) => a.pos - b.pos).map((q) => q.k)), rest = p.nodes.filter((q) => q.parent !== n.parent), i = rest.findIndex((q) => q.id === n.parent); rest.splice(i + 1, 0, ...order); p.nodes = rest;
 }
+
+// ---------- รายการวัสดุ ----------
+export function bom(p) {
+  const m = new Map(), S = solve(p), add = (g, name, q, u) => { const k = g + '|' + name + '|' + u, o = m.get(k) ?? { group: g, name, qty: 0, unit: u }; o.qty += q; m.set(k, o); }, L = globalThis.BLIB?.items ?? {}, src = p.src;
+  if (src.kind === 'transformer') add('แหล่งจ่าย', `หม้อแปลง ${f1(src.kVA)} kVA`, 1, 'ชุด'); if (src.gen) add('แหล่งจ่าย', `เครื่องปั่นไฟ ${f1(src.gen)} kVA พร้อม ATS`, 1, 'ชุด'); const ac = (a) => { for (const [k, q] of a ?? []) { const i = gearOf(k); if (i) add(i.gp, i.name, q, 'ชุด'); } }; ac(src.acc);
+  for (const n of p.nodes) {
+    const r = S.R[n.id], one = r.phases === 1, big = n.In > 63; if (n.type === 'board') add('ตู้ไฟฟ้า', ENC[n.enc]?.name ?? `ตู้ไฟ ${one ? '1' : '3'} เฟส เมน ${n.In} A`, 1, 'ตู้'); else if (!idle(n)) add('อุปกรณ์ใช้ไฟฟ้า', `${L[n.model]?.name ?? KINDS[n.kind].name} ${powerText({ ...n, qty: 1 })}`, n.qty, 'ชุด');
+    add('เบรกเกอร์', n.kind === 'spd' ? `SPD ${one ? '1' : '3'} เฟส พร้อมเบรกเกอร์ ${n.In} A` : `${big ? 'MCCB' : n.rcd !== 'none' ? 'RCBO' : 'MCB'} ${polesText(S, n)} ${n.curve}${n.In} A ${n.kA} kA${n.rcd !== 'none' ? ' ' + RCDS[n.rcd] : ''}`, 1, 'ตัว'); ac(n.acc); if (idle(n)) continue;
+    const N = one ? 2 : n.kind === 'motor' || n.kind === 'cap' ? 3 : 4; add('สายไฟ', `${WIRES[n.wire].name} ${n.size} mm² (ตัวนำเฟสและนิวทรัล)`, n.len * N * n.runs, 'ม.'); add('สายไฟ', `สายดิน ${n.pe} mm²`, n.len * n.runs, 'ม.'); add('ท่อและราง', WAYS[wayOf(p, n)].name, n.len * (WAYS[wayOf(p, n)].shape === 'pipe' ? n.runs : 1) / n.grp, 'ม.');
+  }
+  return [...m.values()].map((o) => ({ ...o, qty: o.unit === 'ม.' ? Math.ceil(o.qty) : o.qty }));
+}
+export const polesText = (S, n) => { const k = S.R[n.id]?.phases === 3 ? 3 : 1; return `${k + (n.np || n.kind === 'ev' && k === 1 ? 1 : 0)}P`; };
