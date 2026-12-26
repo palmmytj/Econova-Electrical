@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ECO NOVA Electrical</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#04140d">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@600;800&family=Noto+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--ink:#0b1a14;--mut:#52625b;--ln:#d5ddd9;--em:#007a4d;--red:#c81e2b}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;color:var(--ink);background:#f4f8f6;font:16px/1.6 "Noto Sans Thai","Schibsted Grotesk",system-ui,sans-serif}
+header{display:flex;align-items:center;gap:10px;padding:10px 16px;background:#fff;border-bottom:1px solid var(--ln)}
+header img{height:36px}h1{font-size:20px;margin:0}h2{margin:0 0 8px;font-size:22px}
+#who{margin-left:auto;color:var(--mut)}
+main{max-width:420px;margin:12vh auto 0;padding:0 16px}
+label{display:block;margin:14px 0 4px}
+input,button{font:inherit;width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--ln);border-radius:8px;background:#fff;color:inherit}
+button{cursor:pointer}header button{width:auto}#go{margin-top:20px;background:var(--em);border-color:var(--em);color:#fff;font-weight:600}
+:focus-visible{outline:3px solid #00a86b;outline-offset:1px}
+#err{color:var(--red);min-height:1.6em;margin:8px 0}p{margin:0 0 8px}
+</style>
+</head>
+<body>
+<header><img src="logo.png" alt="ECO NOVA Engineering"><h1>Electrical</h1><span id="who"></span><button id="out" hidden>ออกจากระบบ</button></header>
+<main>
+<p id="wait" role="status">กำลังตรวจสิทธิ์…</p>
+<form id="login" hidden>
+<h2>เข้าสู่ระบบ</h2>
+<p>ใช้บัญชีเดียวกับ Airflow และ Build</p>
+<label for="user">ชื่อผู้ใช้หรืออีเมล</label><input id="user" autocomplete="username" required>
+<label for="pass">รหัสผ่าน</label><input id="pass" type="password" autocomplete="current-password" required>
+<button id="go">เข้าสู่ระบบ</button>
+<p id="err" role="alert"></p>
+</form>
+<section id="home" hidden><h2>กำลังเตรียมระบบ</h2><p>บัญชีของคุณใช้งาน Electrical ได้แล้ว ตัวจำลองไฟฟ้า 3 มิติจะเปิดที่หน้านี้</p></section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

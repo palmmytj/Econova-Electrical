@@ -1,0 +1,19 @@
+{
+ "checkedAt":"2026-12-26",
+ "rules":[
+  {"id":"ev-rcd","value":30,"unit":"mA","op":"<=","source":"MPESTD-001:2563 ข้อ 3.1","confidence":"A"},
+  {"id":"ev-dc-detect","value":6,"unit":"mA","op":"<=","source":"MPESTD-001:2563 ข้อ 3.1","confidence":"A"},
+  {"id":"ev-cable-factor","value":1.25,"unit":"x","op":">=","source":"MPESTD-001:2563 ข้อ 3.4","confidence":"A"},
+  {"id":"ev-emergency-switch-above","value":60,"unit":"A/phase","op":">","source":"MPESTD-001:2563 ข้อ 6.3","confidence":"A"},
+  {"id":"inspection-interval","value":1,"unit":"year","op":"<=","source":"ประกาศกรมสวัสดิการและคุ้มครองแรงงาน 24 ธ.ค. 2558 ข้อ 2","confidence":"A"},
+  {"id":"inspection-report","value":15,"unit":"day","op":"<=","source":"ประกาศกรมสวัสดิการและคุ้มครองแรงงาน 24 ธ.ค. 2558 ข้อ 3","confidence":"A"},
+  {"id":"engineer-design-kva","value":300,"unit":"kVA","op":">=","source":"กฎกระทรวงวิศวกรรมควบคุม 2565 ข้อ 9(1)(ค)","confidence":"A"},
+  {"id":"engineer-design-kv","value":3.3,"unit":"kV","op":">=","source":"กฎกระทรวงวิศวกรรมควบคุม 2565 ข้อ 9(1)(ค)","confidence":"A"},
+  {"id":"engineer-design-public-building-kva","value":200,"unit":"kVA","op":">=","source":"กฎกระทรวงวิศวกรรมควบคุม 2565 ข้อ 9(1)(ค)","confidence":"A"},
+  {"id":"pv-erc-licence","value":1000,"unit":"kVA","op":">=","source":"สื่อรายงานประกาศ กกพ. มีผล 4 เม.ย. 2568","confidence":"B"},
+  {"id":"pv-controlled-energy","value":200,"unit":"kVA","op":">=","source":"สื่อรายงานเกณฑ์ พค.2","confidence":"B"},
+  {"id":"pv-roof-load","value":20,"unit":"kg/m2","op":"<=","source":"กฎกระทรวงฉบับที่ 72 พ.ศ. 2568 (ผ่านแหล่งรอง)","confidence":"B"},
+  {"id":"pv-rsd-inside","value":80,"unit":"V in 30 s","op":"<=","source":"วสท. 022013-22 (ผ่านแหล่งรอง)","confidence":"B"},
+  {"id":"voltage-drop-total","value":5,"unit":"%","op":"<=","source":"ค่าเริ่มต้นสำหรับออกแบบ ต้องตรวจ วสท. 022001-22","confidence":"C"}
+ ]
+}

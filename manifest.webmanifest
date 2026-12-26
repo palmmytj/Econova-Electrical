@@ -1,0 +1,16 @@
+{
+  "name": "ECO NOVA Electrical",
+  "short_name": "Electrical",
+  "description": "จำลองระบบไฟฟ้า 3 มิติ พร้อมตรวจข้อกำหนดเบื้องต้น",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#04140d",
+  "lang": "th",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
