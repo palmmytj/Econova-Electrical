@@ -50,13 +50,14 @@ export function normalize(raw) {
   };
   p.nodes = list.map(one);
   let root = p.nodes.find((n) => n.type === 'board' && !p.nodes.some((q) => q.id === n.parent));
-  if (!root) { root = one({ type: 'board', name: 'MDB', len: 10 }, 0); p.nodes.unshift(root); }
+  if (!root) { root = one({ type: 'board', name: 'MDB', len: 10, In: 63, kA: 10, size: 25, pe: 16 }, 0); p.nodes.unshift(root); }
   root.parent = null; root.phases = p.src.phases;
   const by = new Map(p.nodes.map((n) => [n.id, n]));
   for (const n of p.nodes) if (n !== root && by.get(n.parent)?.type !== 'board') n.parent = root.id;
   for (const n of p.nodes) { const seen = new Set(); let q = n; while (q && q !== root) { if (seen.has(q.id)) { n.parent = root.id; break; } seen.add(q.id); q = by.get(q.parent); } }
   return p;
 }
+export const blank = () => normalize({ name: 'โปรเจกต์ใหม่' });
 export const clone = (p) => JSON.parse(JSON.stringify(p));
 export const rootOf = (p) => p.nodes.find((n) => !n.parent);
 export const kidsOf = (p, id) => p.nodes.filter((n) => n.parent === id);
