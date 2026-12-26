@@ -166,6 +166,7 @@ export function check(p, S = solve(p)) {
     if (n.wire === 'VAF' && W1.shape === 'bury') add('way', n, 'law', 'warn', `${nm}: ห้ามฝังสาย VAF`, 'เปลือกสายแบนไม่ได้ออกแบบให้รับความชื้นและแรงกดในดิน', 'ใช้ NYY หรือ CV', 'แนวปฏิบัติทั่วไป ต้องตรวจ วสท. บทที่ 5', 'C', true);
     if (LIFE.test(n.model ?? '') && n.wire !== 'FRC' && n.wire !== 'MI') add('frc', n, 'law', 'verify', `${nm}: อาจต้องใช้สายทนไฟ`, `ตอนนี้ใช้ ${WIRES[n.wire].name} กับวงจรที่ต้องทำงานตอนเพลิงไหม้`, 'เปลี่ยนเป็น FRC หรือเปิดให้ระบบเลือกชนิดสาย', 'ต้องตรวจ วสท. บทที่ 12', 'C', true);
     if (n.type === 'board') {
+      const rw = raceway(p, S, n.id); if (rw.on && rw.box && rw.live > 30) add('rw', n, 'load', 'verify', `${nm}: สายในรางเดียวกัน ${rw.live} เส้น`, `รวม ${rw.n} วงจรลง ${racewayText(rw)} ถ้าตัวนำที่มีกระแสเกิน 30 เส้นอาจต้องลดพิกัดกระแส`, 'แยกเป็น 2 ราง หรือใส่จำนวนวงจรในช่อง "วงจรในท่อเดียวกัน" ให้ระบบลดพิกัด', 'เกณฑ์ 30 เส้นและพื้นที่ 20% ต้องตรวจ วสท. บทที่ 5', 'C');
       const kids = S.kids.get(n.id), big = kids.filter((k) => k.In >= n.In);
       if (big.length) add('sel', n, 'prot', 'warn', `${nm}: เบรกเกอร์ลูกไม่เล็กกว่าตัวเมน`, `เมน ${n.In} A แต่ ${big.slice(0, 3).map((k) => `${k.name} ${k.In} A`).join(', ')} ตัวเมนอาจตัดก่อนจนดับทั้งตู้`, 'จัดพิกัดให้ตัวต้นทางใหญ่กว่า แล้วตรวจตาราง selectivity ของผู้ผลิต', 'หลักการประสานการป้องกัน', 'C', true);
       const hot = kids.filter((k) => !idle(k) && R[k.id].ikStart * Math.sqrt(0.02) / WIRES[k.wire].k > k.size * k.runs); if (hot.length) add('i2t', n, 'prot', 'verify', `${nm}: ต้องเช็กสายทนลัดวงจร ${hot.length} วงจร`, `ที่ ${f1(R[hot[0].id].ikStart / 1000)} kA หากตัดใน 0.02 วินาที สายเล็กสุดที่ทนได้คือราว ${f1(R[hot[0].id].ikStart * Math.sqrt(0.02) / WIRES[hot[0].wire].k)} mm² เบรกเกอร์แบบจำกัดกระแสมักปล่อยพลังงานน้อยกว่านี้`, 'เทียบค่า I²t ของเบรกเกอร์จากผู้ผลิตกับ k²S² ของสาย', 'สูตร adiabatic k = 115 (PVC) หรือ 143 (XLPE)', 'C');
@@ -321,6 +322,26 @@ export function bom(p) {
     add('เบรกเกอร์', n.kind === 'spd' ? `SPD ${one ? '1' : '3'} เฟส พร้อมเบรกเกอร์ ${n.In} A` : `${big ? 'MCCB' : n.rcd !== 'none' ? 'RCBO' : 'MCB'} ${polesText(S, n)} ${n.curve}${n.In} A ${n.kA} kA${n.rcd !== 'none' ? ' ' + RCDS[n.rcd] : ''}`, 1, 'ตัว'); ac(n.acc); if (idle(n)) continue;
     const N = one ? 2 : n.kind === 'motor' || n.kind === 'cap' ? 3 : 4; add('สายไฟ', `${WIRES[n.wire].name} ${n.size} mm² (ตัวนำเฟสและนิวทรัล)`, n.len * N * n.runs, 'ม.'); add('สายไฟ', `สายดิน ${n.pe} mm²`, n.len * n.runs, 'ม.'); add('ท่อและราง', WAYS[wayOf(p, n)].name, n.len * (WAYS[wayOf(p, n)].shape === 'pipe' ? n.runs : 1) / n.grp, 'ม.');
   }
+  for (const n of p.nodes) if (n.type === 'board') { const r = raceway(p, S, n.id); if (r.on) add('ท่อและราง', `แนวลงตู้ ${racewayText(r)} (${r.n} วงจร)`, 1, 'จุด'); }
   return [...m.values()].map((o) => ({ ...o, qty: o.unit === 'ม.' ? Math.ceil(o.qty) : o.qty }));
 }
 export const polesText = (S, n) => { const k = S.R[n.id]?.phases === 3 ? 3 : 1; return `${k + (n.np || n.kind === 'ev' && k === 1 ? 1 : 0)}P`; };
+
+// ---------- แนวสายลงตู้: วงจรน้อยใช้ท่อแยก วงจรมากรวมลงราง ----------
+const DUCTS = [[50, 50], [100, 50], [100, 100], [150, 100], [200, 100], [200, 150], [300, 100], [300, 150], [400, 150], [400, 200], [600, 200]], odOf = (s) => 1.55 * Math.sqrt(s) + 1.7;
+export const BUNDLE = 4; // ตั้งแต่กี่วงจรจึงรวมลงราง
+export function raceway(p, S, id) {
+  const ks = kidsOf(p, id).filter((k) => !idle(k)), big = (k) => ['box', 'tray'].includes(WAYS[k.way]?.shape), can = ks.filter((k) => !k.way || big(k)), own = can.filter(big); if (can.length < BUNDLE && !own.length) return { on: false, ids: [], n: ks.length };
+  const votes = {}; for (const k of own) votes[k.way] = (votes[k.way] ?? 0) + 1; const way = Object.keys(votes).sort((a, b) => votes[b] - votes[a])[0] ?? (p.building === 'house' ? 'trunk' : 'wireway');
+  let area = 0, live = 0; for (const k of can) { const three = S.R[k.id].phases === 3, w = three ? (k.kind === 'motor' || k.kind === 'cap' ? 3 : 4) : 2; area += (w * odOf(k.size) ** 2 + odOf(k.pe) ** 2) * Math.PI / 4 * k.runs; live += (three ? 3 : 2) * k.runs; }
+  const box = WAYS[way].shape === 'box', size = DUCTS.find(([a, b]) => area <= a * b * (box ? 0.2 : 0.4)) ?? DUCTS.at(-1); return { on: true, ids: can.map((k) => k.id), n: can.length, way, w: size[0], h: size[1], fill: area / size[0] / size[1] * 100, live, box };
+}
+export const racewayText = (r) => `${WAYS[r.way].name} ${r.w}×${r.h} มม.`;
+
+// สรุปเบรกเกอร์ในตู้: นับรวมตามชนิด จำนวนขั้ว และขนาด
+export const breakerKind = (n) => (n.kind === 'spd' ? 'SPD' : n.In > 63 ? 'MCCB' : n.rcd !== 'none' ? 'RCBO' : 'MCB');
+export function breakerList(p, S, id) {
+  const main = p.nodes.find((n) => n.id === id), rows = kidsOf(p, id).map((n) => ({ id: n.id, name: n.name, kind: breakerKind(n), poles: polesText(S, n), In: n.In, text: `${breakerKind(n)} ${polesText(S, n)} ${n.In} A`, Ib: S.R[n.id].Ib, idle: idle(n) })), m = new Map();
+  for (const r of rows) { const o = m.get(r.text) ?? { text: r.text, kind: r.kind, poles: r.poles, In: r.In, n: 0 }; o.n++; m.set(r.text, o); }
+  return { main: { text: `${breakerKind(main)} ${polesText(S, main)} ${main.In} A`, kA: main.kA, Ib: S.R[id].Ib }, rows, groups: [...m.values()].sort((a, b) => b.In - a.In || b.poles.localeCompare(a.poles)), total: rows.length + 1 };
+}
