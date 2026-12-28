@@ -10,8 +10,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@600;800&family=Noto+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=11">
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","./js/session.js":"./js/session.js?v=11","./js/electrical.js":"./js/electrical.js?v=11","./js/model.js":"./js/model.js?v=11","./js/gear.js":"./js/gear.js?v=11","./js/layout.js":"./js/layout.js?v=11","./js/devices.js":"./js/devices.js?v=11","./js/agent.js":"./js/agent.js?v=11","./js/sld.js":"./js/sld.js?v=11","./js/panel.js":"./js/panel.js?v=11","./js/scene.js":"./js/scene.js?v=11","./js/present.js":"./js/present.js?v=11"}}</script>
+<link rel="stylesheet" href="app.css?v=12">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","./js/session.js":"./js/session.js?v=12","./js/electrical.js":"./js/electrical.js?v=12","./js/model.js":"./js/model.js?v=12","./js/gear.js":"./js/gear.js?v=12","./js/layout.js":"./js/layout.js?v=12","./js/devices.js":"./js/devices.js?v=12","./js/agent.js":"./js/agent.js?v=12","./js/sld.js":"./js/sld.js?v=12","./js/panel.js":"./js/panel.js?v=12","./js/scene.js":"./js/scene.js?v=12","./js/signal.js":"./js/signal.js?v=12","./js/plant.js":"./js/plant.js?v=12","./js/present.js":"./js/present.js?v=12"}}</script>
 </head>
 <body>
 <div id="gate"><div>
@@ -30,12 +30,12 @@
 <button id="bNew">ใหม่</button><button id="bOpen">เปิด</button><button id="bSave" class="pri">บันทึก</button><button id="bShare">แชร์</button><button id="bOut">ส่งออก</button><button id="bUndo" title="Ctrl+Z">ย้อน</button><button id="bRedo" title="Ctrl+Y">ทำซ้ำ</button>
 <span id="who"></span><button id="out">ออกจากระบบ</button></header>
 <nav class="tools" aria-label="เครื่องมือ">
-<div class="seg" role="group" aria-label="มุมมอง"><button data-v="sld">Diagram</button><button data-v="v3">3 มิติ</button><button data-v="split">สองจอ</button><button data-v="tab">ตารางโหลด</button></div>
+<div class="seg" role="group" aria-label="มุมมอง"><button data-v="sld">Diagram</button><button data-v="v3">3 มิติ</button><button data-v="split">สองจอ</button><button data-v="sig">สายสัญญาณ</button><button data-v="tab">ตารางโหลด</button></div>
 <button id="aDev">+ อุปกรณ์</button><button id="aBoard">+ ตู้ไฟ</button><button id="aCopy">ทำสำเนา</button><button id="aDel" class="dang">ลบ</button><span class="sp"></span><button id="bPres">โหมดนำเสนอ</button><button id="aFix">แก้ให้ผ่านเกณฑ์</button></nav>
 <main><div id="views">
 <div id="sld"><div class="cv" style="height:100%"></div><div class="ov"><button id="zIn" aria-label="ซูมเข้า">+</button><button id="zOut" aria-label="ซูมออก">−</button><button id="zFit">พอดีจอ</button><button id="tMove" hidden aria-pressed="false">ลากย้ายวงจร</button></div></div>
-<div id="v3"><div id="labs"></div><div class="ov"><button id="c3Fit">ทั้งห้อง</button><button id="c3Sel">ดูใกล้</button><button id="c3Brk">ดูเบรกเกอร์</button><button id="tFlow" aria-pressed="true">กระแสไหล</button><button id="tLab" aria-pressed="true">ป้ายชื่อ</button><button id="tNight" aria-pressed="false">กลางคืน</button><button id="tSun" aria-pressed="false" hidden>แดดจัด</button></div></div>
-<div id="tab"></div>
+<div id="v3"><div id="labs"></div><div class="ov"><button id="c3Fit">ทั้งห้อง</button><button id="c3Sel">ดูใกล้</button><button id="c3Brk">ดูเบรกเกอร์</button><button id="tFlow" aria-pressed="true">กระแสไหล</button><button id="tLab" aria-pressed="true">ป้ายชื่อ</button><button id="tSig" aria-pressed="true" hidden>สายสัญญาณ</button><button id="tNight" aria-pressed="false">กลางคืน</button><button id="tSun" aria-pressed="false" hidden>แดดจัด</button></div></div>
+<div id="sig" hidden></div><div id="tab"></div>
 <div id="stg" hidden><div class="sh"><img src="logo.png" alt="ECO NOVA Engineering"><div id="sCap" role="status"><b></b><span></span></div></div>
 <div class="sb" role="toolbar" aria-label="ควบคุมการนำเสนอ"><div id="sBar"><i></i></div><button id="sPrev" aria-label="จุดก่อนหน้า">‹</button><button id="sPlay" class="pri">หยุด</button><button id="sNext" aria-label="จุดถัดไป">›</button><span id="sNum"></span><div class="seg" role="group" aria-label="เวลา"><button data-tm="day">กลางวัน</button><button data-tm="dusk">เย็น</button><button data-tm="night">กลางคืน</button></div><button id="sOpt" aria-expanded="false">สิ่งที่แสดง</button><button id="sShot">ถ่ายภาพ</button><button id="sOut">ออก</button></div><div id="sBox" hidden></div><div id="sCard" hidden role="dialog" aria-label="สรุปเบรกเกอร์ในตู้"></div></div>
 <div id="simBar" hidden style="position:absolute" role="status"></div>
@@ -46,7 +46,7 @@
 <dialog id="pnl" aria-labelledby="pT"><div class="ph0"><h2 id="pT"></h2><button id="pUp">ตู้ต้นทาง</button><button id="pIn">เปิดตู้นี้</button><span class="sp"></span><button id="pAdd">+ อุปกรณ์</button><button id="pBrd">+ ตู้ย่อย</button><button id="pDel" class="dang">ลบ</button><button id="pU">ย้อน</button><button id="p3">ดูใน 3 มิติ</button><button id="pX" class="pri">ปิด</button></div><div class="pg"><div id="pC"></div><div id="pE"></div></div></dialog><dialog id="dlg"></dialog><div id="toast" role="status" popover="manual" hidden></div><div id="print"></div>
 <script>addEventListener('load',()=>setTimeout(()=>{if(!window.APP_OK)document.getElementById('wait').textContent='โหลดโปรแกรมไม่ครบ ตรวจอินเทอร์เน็ตแล้วรีเฟรชหน้า'},4000))</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-<script src="models/lib.js"></script><script src="models/models.js"></script><script src="models/catalog.js"></script><script src="models/catalog2.js"></script><script src="models/catalog3.js"></script><script src="models/electrical.js?v=11"></script>
-<script type="module" src="js/main.js?v=11"></script>
+<script src="models/lib.js"></script><script src="models/models.js"></script><script src="models/catalog.js"></script><script src="models/catalog2.js"></script><script src="models/catalog3.js"></script><script src="models/electrical.js?v=12"></script>
+<script type="module" src="js/main.js?v=12"></script>
 </body>
 </html>

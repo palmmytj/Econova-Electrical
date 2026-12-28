@@ -1,7 +1,8 @@
 // ตัวเขียน Single Line Diagram ด้วย SVG: เลือก ลากย้ายวงจร ซูม และส่งออก
-import { idle, polesText, KINDS, PH, kidsOf, rootOf, treeOf, cableText, powerText, fmt } from './model.js';
+import { coresOf, wireShort, idle, polesText, KINDS, PH, kidsOf, rootOf, treeOf, powerText, fmt } from './model.js';
 import { gearOf } from './gear.js';
 import { layout, dropAt, DROP } from './layout.js';
+const sigCount = (p, id) => { const s = new Set((p.sig?.eq ?? []).filter((e) => e.board === id).map((e) => e.id)); return (p.sig?.cab ?? []).filter((c) => s.has(c.eq)).length; };
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const INK = '#0b1a14', MUT = '#52625b', EM = '#007a4d', RED = '#c81e2b', AMB = '#9a5b00', OFF = '#a9b5af', FONT = '"Noto Sans Thai","Schibsted Grotesk",Tahoma,sans-serif';
 const T = (x, y, s, o = {}) => `<text x="${x}" y="${y}" fill="${o.c ?? INK}" font-size="${o.s ?? 12}" font-weight="${o.w ?? 400}" text-anchor="${o.a ?? 'start'}">${esc(s)}</text>`;
@@ -37,14 +38,15 @@ export function draw(p, S, F, { sel, sim, L = layout(p), grid = true } = {}) {
     g += breaker(x, y, tr, col, n.rcd !== 'none') + ln(x, y + 56, x, board ? end : y + 176, col) + `<path d="M${x - 5} ${y + 112}l10 -7" stroke="${col}" stroke-width="1.3"/>${r.phases === 3 ? `<path d="M${x - 5} ${y + 108}l10 -7M${x - 5} ${y + 116}l10 -7" stroke="${col}" stroke-width="1.3"/>` : ''}`;
     const tx = x + 14, tc = off ? OFF : INK;
     g += T(tx, y + 17, `${n.curve}${n.In} A`, { w: 700, c: tc }) + T(tx, y + 31, `${polesText(S, n)} ${n.kA} kA`, { s: 10.5, c: MUT }) + (n.rcd !== 'none' ? T(tx, y + 50, { AC30: 'AC 30mA', A30: 'A 30mA', A30DC: 'A+6mA DC', B30: 'B 30mA', A300S: '300mA S' }[n.rcd], { s: 10, c: off ? OFF : EM, w: 600 }) : '');
-    if (idle(n)) g += T(tx, y + 110, n.kind === 'spd' ? 'SPD' : 'สำรอง', { s: 11, c: MUT }); else g += T(tx, y + 96, `${cableText(n)}`, { w: 600, s: 11.5, c: tc }) + T(tx, y + 110, `PE ${n.pe} · ${n.len} ม.`, { s: 10.5, c: MUT }) + T(tx, y + 130, off ? '0 A' : `${fmt(r.Ib)} A`, { w: 700, s: 12.5, c: off ? OFF : r.Ib > n.In ? RED : EM }) + T(tx, y + 145, off ? '' : `ตก ${fmt(r.cum)}%`, { s: 10.5, c: r.cum > 5 ? RED : MUT });
+    if (idle(n)) g += T(tx, y + 110, n.kind === 'spd' ? 'SPD' : 'สำรอง', { s: 11, c: MUT }); else g += T(tx, y + 81, `สาย ${wireShort(n)}`, { w: 700, s: 11.5, c: tc }) + T(tx, y + 96, `${n.runs > 1 ? n.runs + '×(' : ''}${coresOf(n, r.phases)}×${n.size}${n.runs > 1 ? ')' : ''} mm²`, { w: 700, s: 11.5, c: tc }) + T(tx, y + 110, `กราวด์ ${n.pe} · ${n.len} ม.`, { s: 10.5, c: MUT }) + T(tx, y + 130, off ? '0 A' : `${fmt(r.Ib)} A`, { w: 700, s: 12.5, c: off ? OFF : r.Ib > n.In ? RED : EM }) + T(tx, y + 145, off ? '' : `ตก ${fmt(r.cum)}%`, { s: 10.5, c: r.cum > 5 ? RED : MUT });
     g += chips(n.acc, x - 52, y + 98, off ? OFF : INK);
     if (st) g += `<g transform="translate(${x - 26} ${y + 22})"><path d="M0 -11L12 10H-12Z" fill="${st === 'fail' ? RED : '#f2b705'}"/><text x="0" y="8" text-anchor="middle" font-size="13" font-weight="700" fill="${st === 'fail' ? '#fff' : INK}">!</text></g>`;
     if (tr) g += `<g transform="translate(${x - 38} ${y + 48})"><rect x="-20" y="-10" width="40" height="18" rx="4" fill="${RED}"/><text x="0" y="4" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">TRIP</text></g>`;
     if (board) { const c = off ? OFF : INK; g += ln(a.b0, end, a.b1, end, c, 6) + `<rect x="${a.b0 - 4}" y="${end - 27}" width="${Math.min(x - a.b0 - 6, 150)}" height="22" fill="transparent"/>` + T(a.b0, end - 24, clip(n.name, 24), { w: 700, s: 14, c }) + T(a.b0, end - 9, `${r.phases === 3 ? r.A.map(fmt).join(' / ') : fmt(r.Ib)} A${n.df < 1 ? ` · DF ${n.df}` : ''}`, { s: 11, c: MUT }); }
-    else { const c = off ? OFF : st === 'fail' ? RED : INK; g += glyph(n.kind, x, y + 193, c) + T(x, y + 228, clip(n.name, 16), { a: 'middle', w: 600, c: tc }) + T(x, y + 244, `${powerText(n)} · ${r.phases === 3 ? '3φ' : PH[r.ph]}`, { a: 'middle', s: 11, c: MUT }); }
+    else { const c = off ? OFF : st === 'fail' ? RED : INK; g += glyph(n.model === 'e_ducth' ? 'heater' : n.kind, x, y + 193, c) + T(x, y + 228, clip(n.name, 16), { a: 'middle', w: 600, c: tc }) + T(x, y + 244, `${powerText(n)} · ${r.phases === 3 ? '3φ' : PH[r.ph]}`, { a: 'middle', s: 11, c: MUT }); }
     if (sim && sim.node === n.id && sim.type !== 'outage') g += `<path d="M${x - 30} ${y + 150}l11 2l-6 9l13 3l-20 17l5 -12l-11 -3z" fill="${RED}"/>`;
     o.push(g + '</g>');
+    const sn = board ? sigCount(p, n.id) : 0; if (sn) o.push(`<g data-id="sig" class="n" role="button"><rect class="hit" x="${a.b1 - 134}" y="${end - 38}" width="136" height="32" rx="6"/>` + T(a.b1 - 4, end - 24, `สายสัญญาณ ${sn} เส้น`, { a: 'end', w: 700, s: 11.5, c: EM }) + T(a.b1 - 4, end - 10, 'กดดูไดอะแกรมต่อขั้ว', { a: 'end', s: 10.5, c: MUT }) + '</g>');
   }
   return { body: o.join(''), box: [-30, -60, L.w + 60, L.h + 90], L };
 }

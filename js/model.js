@@ -2,6 +2,7 @@
 // แก้ทั้งระบบแบบ phasor แยก 3 เฟสและนิวทรัล ไม่มี DOM ในไฟล์นี้ จึงทดสอบด้วย Node ได้
 import { SIZES, BREAKERS, WIRES, ampacity, tempFactor, groupFactor, resistance20 } from './electrical.js';
 import { ENC, WAYS, wayOf, wayFactor, gearOf } from './gear.js';
+import { cleanSig, sigIssues, sigText } from './signal.js';
 export { ENC, WAYS, wayOf };
 
 export const KINDS = {
@@ -67,7 +68,7 @@ export function normalize(raw) {
   const by = new Map(p.nodes.map((n) => [n.id, n]));
   for (const n of p.nodes) if (n !== root && by.get(n.parent)?.type !== 'board') n.parent = root.id;
   for (const n of p.nodes) { const seen = new Set(); let q = n; while (q && q !== root) { if (seen.has(q.id)) { n.parent = root.id; break; } seen.add(q.id); q = by.get(q.parent); } }
-  return p;
+  const sig = raw?.sig ? cleanSig(raw.sig, p.nodes) : null; if (sig) p.sig = sig; return p;
 }
 export const blank = () => normalize({ name: 'โปรเจกต์ใหม่' });
 export const clone = (p) => JSON.parse(JSON.stringify(p));
@@ -135,6 +136,9 @@ const f1 = (x) => (x >= 100 ? Math.round(x).toLocaleString('en-US') : String(+x.
 export const fmt = f1;
 export const powerText = (n) => { if (idle(n)) return n.kind === 'spd' ? 'ไม่กินไฟ' : 'ไม่มีโหลด'; const u = n.kind === 'cap' ? 'kvar' : 'kW'; return `${n.qty > 1 ? n.qty + '×' : ''}${n.kW < 1 && u === 'kW' ? f1(n.kW * 1000) + ' W' : f1(n.kW) + ' ' + u}`; };
 export const sizeText = (n) => `${n.runs > 1 ? n.runs + '×' : ''}${n.size}`;
+// จำนวนตัวนำต่อชุด ไม่รวมสายดิน: Heater แบบเดลตาและมอเตอร์ไม่ใช้นิวทรัล
+export const coresOf = (n, phases) => (phases === 1 ? 2 : n.kind === 'motor' || n.kind === 'cap' || n.model === 'e_ducth' ? 3 : 4);
+export const wireShort = (n) => (n.wire === 'IEC01' ? 'THW (IEC01)' : n.wire);
 export const cableText = (n) => `${n.wire} ${sizeText(n)}`;
 export function check(p, S = solve(p)) {
   const F = [], R = S.R, src = p.src, EV = 'กฟภ. MPESTD-001:2563';
@@ -197,6 +201,8 @@ export function check(p, S = solve(p)) {
     if (size >= need || mot >= 7.5) add('eng', null, 'law', 'info', 'งานออกแบบนี้เข้าเกณฑ์วิศวกรรมควบคุม', size >= need ? `ระบบราว ${f1(size)} kVA ถึงเกณฑ์ ${need} kVA` : `เครื่องจักรกลไฟฟ้ารวม ${f1(mot)} kW ถึงเกณฑ์ 7.5 kW`, 'ให้ผู้มีใบอนุญาตประกอบวิชาชีพวิศวกรรมควบคุมเป็นผู้ออกแบบและลงนาม', 'กฎกระทรวงวิศวกรรมควบคุม พ.ศ. 2565 ข้อ 9(1)(ค)', 'A');
     if (p.nodes.some((n) => n.type === 'load' && !idle(n))) add('amp', null, 'law', 'verify', 'พิกัดกระแสสายเป็นค่าประมาณ', 'คำนวณจาก IEC วิธี B1/B2 เดินร้อยท่อในอากาศ ฐาน 40°C ตรงกับตาราง วสท. เฉพาะจุดที่ตรวจพบ', 'เทียบกับ วสท. ตาราง 5-20 (PVC) และ 5-27 (XLPE) ก่อนใช้งานจริง', 'IEC 60364-5-52', 'C');
   }
+  for (const q of sigIssues(p)) add('sigd:' + q.term, p.nodes.find((n) => n.id === q.board) ?? null, 'law', 'warn', `ขั้วสัญญาณ ${q.term} ถูกใช้ ${q.cabs.length} เส้น`, q.cabs.map((c) => c.name).join(', '), 'แก้ชื่อขั้วในหน้าสายสัญญาณ', 'ผังขั้วในโปรเจกต์นี้', 'C');
+  const held = (p.sig?.cab ?? []).filter((c) => c.hold); if (held.length) add('sigh', null, 'law', 'verify', `สายสัญญาณที่พักไว้ ${held.length} เส้น`, held.map((c) => `${p.sig.eq.find((e) => e.id === c.eq).name} ${c.name}`).join(', '), 'ยืนยันชนิดสัญญาณหรือรุ่นอุปกรณ์ก่อนต่อ', 'ผังขั้วในโปรเจกต์นี้', 'C');
   const o = { fail: 0, warn: 1, verify: 2, info: 3 }; return F.sort((a, b) => o[a.sev] - o[b.sev]);
 }
 export const AREAS = { load: 'โหลดและสาย', prot: 'ลัดวงจรและการป้องกัน', earth: 'สายดินและไฟดูด', law: 'กฎหมายและเอกสาร' };
@@ -320,8 +326,9 @@ export function bom(p) {
   for (const n of p.nodes) {
     const r = S.R[n.id], one = r.phases === 1, big = n.In > 63; if (n.type === 'board') add('ตู้ไฟฟ้า', ENC[n.enc]?.name ?? `ตู้ไฟ ${one ? '1' : '3'} เฟส เมน ${n.In} A`, 1, 'ตู้'); else if (!idle(n)) add('อุปกรณ์ใช้ไฟฟ้า', `${L[n.model]?.name ?? KINDS[n.kind].name} ${powerText({ ...n, qty: 1 })}`, n.qty, 'ชุด');
     add('เบรกเกอร์', n.kind === 'spd' ? `SPD ${one ? '1' : '3'} เฟส พร้อมเบรกเกอร์ ${n.In} A` : `${big ? 'MCCB' : n.rcd !== 'none' ? 'RCBO' : 'MCB'} ${polesText(S, n)} ${n.curve}${n.In} A ${n.kA} kA${n.rcd !== 'none' ? ' ' + RCDS[n.rcd] : ''}`, 1, 'ตัว'); ac(n.acc); if (idle(n)) continue;
-    const N = one ? 2 : n.kind === 'motor' || n.kind === 'cap' ? 3 : 4; add('สายไฟ', `${WIRES[n.wire].name} ${n.size} mm² (ตัวนำเฟสและนิวทรัล)`, n.len * N * n.runs, 'ม.'); add('สายไฟ', `สายดิน ${n.pe} mm²`, n.len * n.runs, 'ม.'); add('ท่อและราง', WAYS[wayOf(p, n)].name, n.len * (WAYS[wayOf(p, n)].shape === 'pipe' ? n.runs : 1) / n.grp, 'ม.');
+    const N = coresOf(n, r.phases); add('สายไฟ', `${WIRES[n.wire].name} ${n.size} mm² (ตัวนำเฟสและนิวทรัล)`, n.len * N * n.runs, 'ม.'); add('สายไฟ', `สายดิน ${n.pe} mm²`, n.len * n.runs, 'ม.'); add('ท่อและราง', WAYS[wayOf(p, n)].name, n.len * (WAYS[wayOf(p, n)].shape === 'pipe' ? n.runs : 1) / n.grp, 'ม.');
   }
+  for (const c of p.sig?.cab ?? []) { add('สายสัญญาณ', sigText(c.t), 1, 'เส้น'); if (c.len) add('สายสัญญาณ', sigText(c.t), c.len, 'ม.'); }
   for (const n of p.nodes) if (n.type === 'board') { const r = raceway(p, S, n.id); if (r.on) add('ท่อและราง', `แนวลงตู้ ${racewayText(r)} (${r.n} วงจร)`, 1, 'จุด'); }
   return [...m.values()].map((o) => ({ ...o, qty: o.unit === 'ม.' ? Math.ceil(o.qty) : o.qty }));
 }
